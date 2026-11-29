@@ -432,7 +432,7 @@ final class NativeIsland {
     }
     /**
      * Nothing on the right until the peer answers: an outgoing call counts from the pickup,
-     * not from the dial, so the dialling phase shows 正在呼叫 instead of a growing timer.
+     * not from the dial, so the dialling phase shows 正在呼叫中 instead of a growing timer.
      */
     private String callDuration(){
         if(callUntimed)return "通话中";
@@ -440,7 +440,7 @@ final class NativeIsland {
             long seconds=Math.max(0,(SystemClock.elapsedRealtime()-callStarted)/1000L);
             return callClock(seconds);
         }
-        return "正在呼叫";
+        return "正在呼叫中";
     }
     /** The peer answered; re-render once so the width shrinks to the timer it now owns. */
     void markCallConnected()throws Exception{
@@ -490,7 +490,7 @@ final class NativeIsland {
         String name=callName==null?"通话":callName;
         android.graphics.Bitmap avatar=callAvatar;
         String duration=callDuration();
-        String measured=callUntimed||duration.equals("正在呼叫")?duration:"00:00";
+        String measured=callUntimed||duration.equals("正在呼叫中")?duration:"00:00";
         LinearLayout row=MessageViews.half(ctx,
                 ()->MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,name,measured,MessageDisplay.CONTENT,null,false,left),
                 ()->height,left,pkg,name,duration,avatar,MessageDisplay.CONTENT,null);

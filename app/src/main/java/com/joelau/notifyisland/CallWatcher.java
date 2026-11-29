@@ -202,7 +202,7 @@ final class CallWatcher {
      * The app's own call notification, forwarded by the host with its raw text. Both directions
      * announce the call through this pill: an inbound ring has no audio client until answered, and
      * the caller side also posts "等待对方接听" before any usable client exists. Whichever comes
-     * first raises "正在呼叫"; the audio path then takes over the clock.
+     * first raises "正在呼叫中"; the audio path then takes over the clock.
      */
     void onCallNotice(String pkg,String title,String body,String alt,byte[] avatarBytes){
         if(!enabled()||!accepted(pkg))return;
