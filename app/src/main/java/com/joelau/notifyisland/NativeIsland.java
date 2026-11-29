@@ -349,9 +349,14 @@ final class NativeIsland {
     /** The app gave no observable pickup moment, so the right half reads 通话中 without a clock. */
     private boolean callUntimed;
     private TextView callLabel;
+    /** Height used for clock width measurement; 0 until the first right half is built. */
+    private int callTextHeight;
+    /** Last measured clock width, so normal second ticks do not rebuild the native island. */
+    private int callTextWidth=-1;
     private int callGeneration;
     void showCallIsland(String pkg,long startedAt,String peer,android.graphics.Bitmap avatar)throws Exception{
         callPackage=pkg;callStarted=startedAt;callName=peer==null||peer.isBlank()?"通话":peer;callAvatar=avatar;callSession=true;
+        callTextHeight=0;callTextWidth=-1;
         notifyCallIsland();
         startCallTicker();
         host.module.info("Call island shown pkg="+pkg+" name="+callName+" avatar="+(avatar!=null));
@@ -416,6 +421,7 @@ final class NativeIsland {
     void destroyCallIsland()throws Exception{
         if(!callSession)return;
         callSession=false;callTicking=false;callLabel=null;callPackage=null;callUntimed=false;
+        callTextHeight=0;callTextWidth=-1;
         receiverClass.getMethod("deleteAtomIsland",String.class).invoke(receiver,Wire.PREFIX+CALL_KEY);
     }
     private void startCallTicker(){
@@ -425,8 +431,20 @@ final class NativeIsland {
     }
     private void callTick(){
         if(!callSession){callTicking=false;return;}
+        String clock=callDuration();
         TextView label=callLabel;
-        if(label!=null)label.setText(callDuration());
+        if(label!=null)label.setText(clock);
+        // The capsule must stay tight around the current clock. When the timer crosses into a
+        // wider format (59:59 -> 1:00:00, 9:59:59 -> 10:00:00), ask the native controller to
+        // re-render with the new width. Ordinary second ticks keep the same width and do not
+        // rebuild the island.
+        if(!callUntimed&&callTextHeight>0&&!clock.equals("正在呼叫中")){
+            int width=MessageViews.clockWidth(ctx,clock,callTextHeight);
+            if(callTextWidth<0||width>callTextWidth){
+                try{notifyCallIsland();callTextWidth=width;}
+                catch(Throwable t){host.module.error("Resize call clock",t);}
+            }
+        }
         // 250ms refresh keeps the visible second within a quarter of a second of the real one.
         host.main.postDelayed(this::callTick,250L);
     }
@@ -490,18 +508,15 @@ final class NativeIsland {
         String name=callName==null?"通话":callName;
         android.graphics.Bitmap avatar=callAvatar;
         String duration=callDuration();
-        // Reserve the full clock width from the start. The row is allowed to shrink to its
-        // current text (00:00), but after an hour the hour:minute:second string becomes wider
-        // and the native capsule keeps the old width, clipping the last digit. Use a max-width
-        // placeholder for both the supplier estimate and the right TextSlot's minimum.
-        String measured=callUntimed||duration.equals("正在呼叫中")?duration:"00:00:00";
+        // Keep the row tight around the actual clock. The ticker below watches the measured
+        // width and re-renders only when the clock grows into a wider format, so there is no
+        // permanent blank strip and no half-cut digit when the format changes.
         LinearLayout row=MessageViews.half(ctx,
-                ()->MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,name,measured,MessageDisplay.CONTENT,null,false,left),
+                ()->MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,name,duration,MessageDisplay.CONTENT,null,false,left),
                 ()->height,left,pkg,name,duration,avatar,MessageDisplay.CONTENT,null);
         if(!left&&!callUntimed&&!duration.equals("正在呼叫中")){
-            View last=row.getChildAt(row.getChildCount()-1);
-            if(last instanceof MessageViews.TextSlot)
-                ((MessageViews.TextSlot)last).setClockMinWidth(MessageViews.timerWidth(ctx,height));
+            callTextHeight=height;
+            callTextWidth=MessageViews.clockWidth(ctx,duration,height);
         }
         if(!left&&row.getChildCount()>0){
             View last=row.getChildAt(row.getChildCount()-1);

@@ -133,13 +133,9 @@ final class MessageViews {
             setHorizontallyScrolling(true);setEllipsize(null);setFocusable(false);
         }
         void setTextSize(int h){setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,h*.40f);}
-        private int minWidth;
-        /** Reserve room for a clock placeholder so a growing duration never gets clipped. */
-        void setClockMinWidth(int px){minWidth=Math.max(0,px);}
         /** Exact room this line needs, including a small rounding allowance. */
         int requiredWidth(){
-            return Math.max(minWidth,
-                    (int)Math.ceil(android.text.Layout.getDesiredWidth(getText(),getPaint()))+TEXT_SLACK_PX);
+            return (int)Math.ceil(android.text.Layout.getDesiredWidth(getText(),getPaint()))+TEXT_SLACK_PX;
         }
         void schedule(){
             int viewW=getMeasuredWidth();
@@ -263,9 +259,9 @@ final class MessageViews {
             setPadding(padding,0,padding,0);background.setCornerRadius(size/2f);
         }
     }
-    /** Room for the longest normal clock (00:00:00 / 99:59:59) at island text size. */
-    static int timerWidth(Context context,int height){
-        return textWidth(context,"00:00:00",height);
+    /** Actual rendered width of a clock string, used to reflow only when the timer grows. */
+    static int clockWidth(Context context,String value,int height){
+        return textWidth(context,value,height);
     }
     private static int textWidth(Context context,String value,int height){
         TextView text=makeText(context,value,height);
