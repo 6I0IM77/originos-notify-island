@@ -1,3 +1,19 @@
+# 0.1.34 改动说明
+
+## 双岛共存时胶囊按内容实际宽度收缩
+
+问题：左侧已有其他正在进行的实时活动（通话 / 录音圆标）时，我方通知胶囊被撑到接近半屏宽，头像与文字之间留出死空白。
+
+根因：双岛状态（`islandBaseState == 3`）下，主岛左右模板各自持有最小宽度地板——左模板用 `atom_is1and_min_left_width_half_in_dual`（约 96dp），右模板继承基类通用的 `atom_is1and_min_width_half`。此前模块只放松了左模板地板，右模板地板从未解除；短文案的右半（名字 + 未读角标）被顶到最小半宽，胶囊整体过长。
+
+改动：
+
+- 新增 `relaxDualFloor` 辅助方法，分别挂钩 `AtomMainIslandLeftTemplate` / `AtomMainIslandRightTemplate` 的 `updateMinimumWidth()`；双岛状态且我方 bean 占据主岛或侧岛时，把对应半宽 `setMinimumWidth(0)`，交回 `ContainerAnimatorCommon` state-3 按两侧内容实测宽度计算边界；侧圆标自身边界不受影响。
+- 钩子整体包 try/catch：右模板类在部分 ROM 缺失时仅记录日志、回退原生行为，模块不崩溃。
+- 单岛（state 2）既有的非对称边界适配、消息内容 / 头像 / 通话岛 / 手势逻辑均未改动。
+
+版本 `versionCode = 38`、`versionName = "0.1.34"`，沿用原模块相同签名，可覆盖安装。
+
 # 0.1.33 改动说明
 
 ## 横屏跟随状态栏，不再常驻应用中央

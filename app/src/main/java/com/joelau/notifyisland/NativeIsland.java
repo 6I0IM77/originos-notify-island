@@ -243,24 +243,16 @@ final class NativeIsland {
                 return null;
             }catch(Throwable t){host.renderFailed(t);return chain.proceed();}
         });
-        // Dual state (main + left side circle): AtomMainIslandLeftTemplate pins the left half to
-        // atom_is1and_min_left_width_half_in_dual (~96dp), so a short message kept the pill at
-        // roughly half screen width with a dead gap next to the portrait. Single state uses the
-        // much smaller atom_is1and_min_width_half, which is why the same text looked compact
-        // there. Drop that dual floor for the module island only and let the measured content
-        // drive ContainerAnimatorCommon's state-3 bounds; the side circle keeps its own bounds.
-        host.module.hook(type("template.AtomMainIslandLeftTemplate").getMethod("updateMinimumWidth")).intercept(chain->{
-            Object result=chain.proceed();
-            try{
-                Object display=displayInstance.invoke(null);
-                Object main=read(display,"getMainIsland");
-                if(main!=null&&ours(main)&&read(display,"getSideIsland")!=null){
-                    ((View)chain.getThisObject()).setMinimumWidth(0);
-                    if(!dualWidthLogged){dualWidthLogged=true;host.module.info("Dual island: left half width floor dropped for module content");}
-                }
-            }catch(Throwable t){host.module.error("Relax dual half width",t);}
-            return result;
-        });
+        // Dual state (main + side circle): the main-island templates pin each half to a minimum
+        // width — left to atom_is1and_min_left_width_half_in_dual (~96dp), right to the generic
+        // atom_is1and_min_width_half — so when another ongoing activity occupies the side, a
+        // short message on the opposite half kept the pill at roughly half screen width with a
+        // dead gap. Single state uses the much smaller min width, which is why the same text
+        // looked compact there. Drop both dual floors for the module island only and let the
+        // measured content drive ContainerAnimatorCommon's state-3 bounds; the side circle keeps
+        // its own bounds.
+        relaxDualFloor("template.AtomMainIslandLeftTemplate","left");
+        relaxDualFloor("template.AtomMainIslandRightTemplate","right");
         // Single-island state (2) sizes BOTH sides from max(left, right):
         // singleBounds = cutout/2 + max(...). The half that needs less then keeps the surplus
         // as dead black space, so a two-word message pill looked stretched with a wide gap
@@ -302,6 +294,24 @@ final class NativeIsland {
                 return result;
             });
         }catch(Throwable t){host.module.error("Single island width hook unavailable",t);}
+    }
+    /** Drop the native template's dual-state minimum-width floor for one main-island half. */
+    private void relaxDualFloor(String className,String side){
+        try{
+            host.module.hook(type(className).getMethod("updateMinimumWidth")).intercept(chain->{
+                Object result=chain.proceed();
+                try{
+                    Object display=displayInstance.invoke(null);
+                    Object main=read(display,"getMainIsland");
+                    Object sideIsland=read(display,"getSideIsland");
+                    if((main!=null||sideIsland!=null)&&(ours(main)||ours(sideIsland))){
+                        ((View)chain.getThisObject()).setMinimumWidth(0);
+                        if(!dualWidthLogged){dualWidthLogged=true;host.module.info("Dual island: "+side+" half width floor dropped for module content");}
+                    }
+                }catch(Throwable t){host.module.error("Relax dual "+side+" half width",t);}
+                return result;
+            });
+        }catch(Throwable t){host.module.error("Dual "+side+" width hook unavailable",t);}
     }
     private static final String CALL_KEY="call";
     private static final long LIVE_POLL_MS=300L;

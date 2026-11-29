@@ -2,7 +2,7 @@
 
 适用于 vivo / iQOO OriginOS 的 LSPosed 模块：把微信、QQ 等应用的通知接入系统原生原子岛，提供消息预览、未读数量、详情卡片、快捷回复、下拉小窗与通话计时等功能，同时保留通知栏中的原始通知。
 
-> 基于原作者 [joelau0503/originos-notify-island](https://github.com/joelau0503/originos-notify-island) 0.1.31 源码继续开发，当前版本 **0.1.33**（versionCode 37），沿用原模块签名，可覆盖安装。完整改动记录见 [CHANGES.md](CHANGES.md)，安装包在 [Releases](https://github.com/6I0IM77/originos-notify-island/releases/latest) 下载。
+> 基于原作者 [joelau0503/originos-notify-island](https://github.com/joelau0503/originos-notify-island) 0.1.31 源码继续开发，当前版本 **0.1.34**（versionCode 38），沿用原模块签名，可覆盖安装。完整改动记录见 [CHANGES.md](CHANGES.md)，安装包在 [Releases](https://github.com/6I0IM77/originos-notify-island/releases/latest) 下载。
 
 ## 相对原版 0.1.31 的改动
 
