@@ -442,7 +442,7 @@ final class NativeIsland {
         }
         return "正在呼叫中";
     }
-    /** The peer answered; re-render once so the width shrinks to the timer it now owns. */
+    /** The peer answered; re-render once so the native capsule adopts the timed row. */
     void markCallConnected()throws Exception{
         if(!callSession||callUntimed||callStarted>0)return;
         callStarted=SystemClock.elapsedRealtime()+callSettle();
@@ -490,10 +490,19 @@ final class NativeIsland {
         String name=callName==null?"通话":callName;
         android.graphics.Bitmap avatar=callAvatar;
         String duration=callDuration();
-        String measured=callUntimed||duration.equals("正在呼叫中")?duration:"00:00";
+        // Reserve the full clock width from the start. The row is allowed to shrink to its
+        // current text (00:00), but after an hour the hour:minute:second string becomes wider
+        // and the native capsule keeps the old width, clipping the last digit. Use a max-width
+        // placeholder for both the supplier estimate and the right TextSlot's minimum.
+        String measured=callUntimed||duration.equals("正在呼叫中")?duration:"00:00:00";
         LinearLayout row=MessageViews.half(ctx,
                 ()->MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,name,measured,MessageDisplay.CONTENT,null,false,left),
                 ()->height,left,pkg,name,duration,avatar,MessageDisplay.CONTENT,null);
+        if(!left&&!callUntimed&&!duration.equals("正在呼叫中")){
+            View last=row.getChildAt(row.getChildCount()-1);
+            if(last instanceof MessageViews.TextSlot)
+                ((MessageViews.TextSlot)last).setClockMinWidth(MessageViews.timerWidth(ctx,height));
+        }
         if(!left&&row.getChildCount()>0){
             View last=row.getChildAt(row.getChildCount()-1);
             if(last instanceof TextView){callLabel=(TextView)last;callLabel.setText(callDuration());}
