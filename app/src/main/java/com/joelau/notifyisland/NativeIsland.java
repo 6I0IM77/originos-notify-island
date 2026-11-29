@@ -38,12 +38,35 @@ final class NativeIsland {
     private boolean cardVisible;
     private final Map<Object,IslandSwipePolicy> swipeSessions=new WeakHashMap<>();
     private java.lang.ref.WeakReference<IslandIconView> capsuleIcon=new java.lang.ref.WeakReference<>(null);
+    private final java.util.Map<Boolean,java.lang.ref.WeakReference<ViewGroup>> lastCapsule=new java.util.HashMap<>();
     void dumpIconDiagnostics(){
         IslandIconView icon=capsuleIcon.get();
         String detail=icon==null?IslandIcons.diagnostics()+"; capsule icon not attached":icon.diagnostics();
         try(java.io.FileWriter file=new java.io.FileWriter(new java.io.File(ctx.getCacheDir(),"notify-icon-diagnostics.txt"))){file.write(detail);}
         catch(Exception ex){host.module.error("Write icon diagnostics",ex);}
         android.util.Log.i("NotifyIsland",detail);
+    }
+    /** Read-only view-tree dump of the live capsule chain, driven by a diagnostic broadcast. */
+    void dumpTree(){
+        for(java.util.Map.Entry<Boolean,java.lang.ref.WeakReference<ViewGroup>> e:lastCapsule.entrySet()){
+            View v=e.getValue()==null?null:e.getValue().get();
+            dumpAncestors(v,Boolean.TRUE.equals(e.getKey())?"L":"R");
+        }
+    }
+    private void dumpAncestors(View v,String tag){
+        int depth=0;
+        while(v!=null&&depth<8){
+            ViewGroup g=v instanceof ViewGroup?(ViewGroup)v:null;
+            StringBuilder sb=new StringBuilder("Tree "+tag+" d"+depth+" "+v.getClass().getName()
+                    +" w="+v.getWidth()+" h="+v.getHeight()+" minW="+v.getMinimumWidth());
+            if(g!=null){
+                sb.append(" children="+g.getChildCount());
+                for(int i=0;i<g.getChildCount();i++){View c=g.getChildAt(i);
+                    sb.append(" | c").append(i).append("=").append(c.getClass().getSimpleName()).append("@").append(c.getWidth()).append("x").append(c.getHeight());}
+            }
+            host.module.info(sb.toString());
+            v=v.getParent() instanceof ViewGroup?(ViewGroup)v.getParent():null;depth++;
+        }
     }
     private HandoffCleanup cleanup;
     private final class HandoffCleanup {
@@ -243,16 +266,6 @@ final class NativeIsland {
                 return null;
             }catch(Throwable t){host.renderFailed(t);return chain.proceed();}
         });
-        // Dual state (main + side circle): the main-island templates pin each half to a minimum
-        // width — left to atom_is1and_min_left_width_half_in_dual (~96dp), right to the generic
-        // atom_is1and_min_width_half — so when another ongoing activity occupies the side, a
-        // short message on the opposite half kept the pill at roughly half screen width with a
-        // dead gap. Single state uses the much smaller min width, which is why the same text
-        // looked compact there. Drop both dual floors for the module island only and let the
-        // measured content drive ContainerAnimatorCommon's state-3 bounds; the side circle keeps
-        // its own bounds.
-        relaxDualFloor("template.AtomMainIslandLeftTemplate","left");
-        relaxDualFloor("template.AtomMainIslandRightTemplate","right");
         // Single-island state (2) sizes BOTH sides from max(left, right):
         // singleBounds = cutout/2 + max(...). The half that needs less then keeps the surplus
         // as dead black space, so a two-word message pill looked stretched with a wide gap
@@ -269,49 +282,54 @@ final class NativeIsland {
             Field animatorCutout=fieldIn(animatorType,"mCenterCutout");
             Field capLeft=fieldIn(animatorType,"mCapContentLeft");
             Field capRight=fieldIn(animatorType,"mCapContentRight");
-            for(Field field:new Field[]{mainBounds,animatorCutout,capLeft,capRight})field.setAccessible(true);
-            Method boundsMethod=fieldOwner(animatorType,"calculateBounds").getDeclaredMethod("calculateBounds",boundaryType,boundaryType,int.class);
+            Field capPadding=fieldIn(animatorType,"mCapPadding");
+            Field boundsXOff=boundaryType.getField("xOffset");
+            for(Field field:new Field[]{mainBounds,animatorCutout,capLeft,capRight,capPadding,boundsXOff})field.setAccessible(true);
+            Method boundsMethod=animatorType.getDeclaredMethod("calculateBounds",boundaryType,boundaryType,int.class);
             boundsMethod.setAccessible(true);
             host.module.hook(boundsMethod).intercept(chain->{
                 Object result=chain.proceed();
                 try{
-                    if(((Number)chain.getArg(2)).intValue()!=2)return result;
+                    int state=((Number)chain.getArg(2)).intValue();
                     Object animator=chain.getThisObject();
                     View leftContent=(View)capLeft.get(animator);
                     View rightContent=(View)capRight.get(animator);
                     if(leftContent==null||rightContent==null)return result;
                     int leftWidth=leftContent.getWidth(),rightWidth=rightContent.getWidth();
-                    if(leftWidth<=0||rightWidth<=0)return result;
-                    if(!carriesModuleContent(leftContent))return result;
                     float cutout=animatorCutout.getFloat(animator);
-                    float half=cutout/2f;
-                    Object target=chain.getArg(0);
-                    boundsLeft.setFloat(target,half+leftWidth);
-                    boundsRight.setFloat(target,half+rightWidth);
-                    String size="left="+leftWidth+" right="+rightWidth+" cutout="+cutout+" => "+boundsLeft.getFloat(target)+"/"+boundsRight.getFloat(target);
-                    if(!size.equals(tightWidthLog)){tightWidthLog=size;host.module.info("Single island: bounds follow content "+size);}
-                }catch(Throwable t){host.module.error("Tight single island bounds",t);}
+                    float padding=capPadding.getFloat(animator);
+                    Object main=chain.getArg(0),side=chain.getArg(1);
+                    String size="state="+state+" L="+leftWidth+" R="+rightWidth+" cutout="+cutout+" pad="+padding
+                            +" main="+boundsLeft.getFloat(main)+"/"+boundsRight.getFloat(main)
+                            +" side="+boundsLeft.getFloat(side)+"/"+boundsRight.getFloat(side);
+                    if(!size.equals(boundsLog)){boundsLog=size;host.module.info("Bounds: "+size);}
+                    boolean ours=carriesModuleContent(leftContent)||carriesModuleContent(rightContent);
+                    // Single island (2) keeps the native symmetric bounds: both halves pay the
+                    // widest half's width so the pill stays centered on the cutout. Overriding them
+                    // per-half hugs content but slides the whole cluster toward the wider side, which
+                    // reads as the message drifting right. Only the dual state (3) needs the main
+                    // bounds to follow our measured halves, and even there the side circle offset
+                    // has to be recomputed to keep it docked.
+                    if(state==3&&leftWidth>0&&rightWidth>0&&ours){
+                        float half=cutout/2f;
+                        float newLeft=half+leftWidth,newRight=half+rightWidth;
+                        boundsLeft.setFloat(main,newLeft);
+                        boundsRight.setFloat(main,newRight);
+                        // The native side circle was docked against the reserved fMax2 main bounds.
+                        // Once both main halves follow our measured content, the side xOffset must be
+                        // recomputed the same way; otherwise the circle keeps its old outward position
+                        // and a wide gap opens between the side island and the message pill.
+                        float mainX=boundsXOff.getFloat(main);
+                        float sideR=boundsRight.getFloat(side);
+                        boolean ltr=leftContent.getLayoutDirection()==View.LAYOUT_DIRECTION_LTR;
+                        float off=ltr?mainX-newLeft-padding-sideR:newRight+padding+sideR+mainX;
+                        boundsXOff.setFloat(side,off);
+                        host.module.info("Bounds follow content "+size);
+                    }
+                }catch(Throwable t){host.module.error("Bounds inspection",t);}
                 return result;
             });
         }catch(Throwable t){host.module.error("Single island width hook unavailable",t);}
-    }
-    /** Drop the native template's dual-state minimum-width floor for one main-island half. */
-    private void relaxDualFloor(String className,String side){
-        try{
-            host.module.hook(type(className).getMethod("updateMinimumWidth")).intercept(chain->{
-                Object result=chain.proceed();
-                try{
-                    Object display=displayInstance.invoke(null);
-                    Object main=read(display,"getMainIsland");
-                    Object sideIsland=read(display,"getSideIsland");
-                    if((main!=null||sideIsland!=null)&&(ours(main)||ours(sideIsland))){
-                        ((View)chain.getThisObject()).setMinimumWidth(0);
-                        if(!dualWidthLogged){dualWidthLogged=true;host.module.info("Dual island: "+side+" half width floor dropped for module content");}
-                    }
-                }catch(Throwable t){host.module.error("Relax dual "+side+" half width",t);}
-                return result;
-            });
-        }catch(Throwable t){host.module.error("Dual "+side+" width hook unavailable",t);}
     }
     private static final String CALL_KEY="call";
     private static final long LIVE_POLL_MS=300L;
@@ -489,7 +507,6 @@ final class NativeIsland {
         row.setOnLongClickListener(v->false);
         return row;
     }
-    private String tightWidthLog;
     private static Class<?> fieldOwner(Class<?> type,String name){
         Class<?> cursor=type;
         while(cursor!=null){
@@ -510,7 +527,8 @@ final class NativeIsland {
         return false;
     }
     private String lastIslandSignature;
-    private boolean dualWidthLogged;
+    private boolean halfWidthLogged;
+    private String boundsLog;
     private static final java.util.HashMap<String,String> LAST_PILL_SIZE=new java.util.HashMap<>();
     private String beanId(Object bean){if(bean==null)return "null";try{return String.valueOf(read(bean,"getId"));}catch(Exception ignored){return "?";}}
     /** Read-only dump of the show list, so the system's own grouping rules can be read off the log. */
@@ -602,6 +620,7 @@ final class NativeIsland {
         LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->nativeDimension(capsuleHeight,container),left,e.pkg,sender(e),rightText(e),portrait,displayMode(),
                 host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null);
         if(left)capsuleIcon=new java.lang.ref.WeakReference<>((IslandIconView)row.getChildAt(0));
+        lastCapsule.put(left,new java.lang.ref.WeakReference<>(capsule));
         final boolean isLeft=left;
         capsule.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{
             ViewGroup parent=v.getParent() instanceof ViewGroup?(ViewGroup)v.getParent():null;
@@ -662,8 +681,11 @@ final class NativeIsland {
         android.util.DisplayMetrics metrics=capsule.getResources().getDisplayMetrics();
         int screen=Math.min(metrics.widthPixels,metrics.heightPixels);
         int height=nativeDimension(capsuleHeight,container),cutout=nativeDimension(centerCutout,container);
-        return MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,sender(e),rightText(e),displayMode(),
-                host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null,host.prefs.getBoolean("wide",false),left);
+        Integer unread=host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null;
+        boolean wide=host.prefs.getBoolean("wide",false);
+        int width=MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,sender(e),rightText(e),displayMode(),unread,wide,left);
+        if(!halfWidthLogged){halfWidthLogged=true;host.module.info("Width basis left="+left+" screen="+screen+" cutout="+cutout+" height="+height+" mode="+displayMode()+" unread="+unread+" wide="+wide+" supplier="+width+" title=\""+sender(e)+"\" body=\""+rightText(e)+"\"");}
+        return width;
     }
     private String sender(EntryStore.Entry<Intent> e){String s=e.payload.getStringExtra("title");return s==null||s.isEmpty()?e.payload.getStringExtra("label"):s;}
     private MessageDisplay displayMode(){return MessageDisplay.read(host.prefs);}

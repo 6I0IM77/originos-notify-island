@@ -54,6 +54,12 @@ final class IslandHost {
         }},Wire.RELOAD,null);
         Wire.register(context,new BroadcastReceiver(){public void onReceive(Context c,Intent i){
             if("diagnose_icon".equals(i.getStringExtra("op"))){nativeIsland.dumpIconDiagnostics();return;}
+            if("dump_tree".equals(i.getStringExtra("op"))){nativeIsland.dumpTree();return;}
+            if("dump_prefs".equals(i.getStringExtra("op"))){
+                StringBuilder sb=new StringBuilder("Prefs: ");
+                for(java.util.Map.Entry<String,?> e:prefs.getAll().entrySet())sb.append(e.getKey()).append("=").append(e.getValue()).append("; ");
+                module.info(sb.toString());return;
+            }
             if("probe".equals(i.getStringExtra("op"))){
                 c.sendBroadcast(new Intent(Wire.ACK).setPackage(Wire.SYSUI).putExtra("ready",available()));return;
             }

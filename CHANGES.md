@@ -1,20 +1,22 @@
-# 0.1.34 改动说明
-
-## 双岛共存时胶囊按内容实际宽度收缩
-
-问题：左侧已有其他正在进行的实时活动（通话 / 录音圆标）时，我方通知胶囊被撑到接近半屏宽，头像与文字之间留出死空白。
-
-根因：双岛状态（`islandBaseState == 3`）下，主岛左右模板各自持有最小宽度地板——左模板用 `atom_is1and_min_left_width_half_in_dual`（约 96dp），右模板继承基类通用的 `atom_is1and_min_width_half`。此前模块只放松了左模板地板，右模板地板从未解除；短文案的右半（名字 + 未读角标）被顶到最小半宽，胶囊整体过长。
-
-改动：
-
-- 新增 `relaxDualFloor` 辅助方法，分别挂钩 `AtomMainIslandLeftTemplate` / `AtomMainIslandRightTemplate` 的 `updateMinimumWidth()`；双岛状态且我方 bean 占据主岛或侧岛时，把对应半宽 `setMinimumWidth(0)`，交回 `ContainerAnimatorCommon` state-3 按两侧内容实测宽度计算边界；侧圆标自身边界不受影响。
-- 钩子整体包 try/catch：右模板类在部分 ROM 缺失时仅记录日志、回退原生行为，模块不崩溃。
-- 单岛（state 2）既有的非对称边界适配、消息内容 / 头像 / 通话岛 / 手势逻辑均未改动。
-
-版本 `versionCode = 38`、`versionName = "0.1.34"`，沿用原模块相同签名，可覆盖安装。
-
 # 0.1.33 改动说明
+
+## 胶囊宽度按内容自适应，单岛居中、双岛贴合（2026-11-29 修订）
+
+问题一：单岛时消息胶囊整体右偏，头像和文字偏离挖孔中心。根因是模块把单岛（`islandBaseState == 2`）的左右半宽改成各按自身内容取值；原生 `ContainerAnimatorCommon.calculateBounds` 在 state 2 用 `cutout/2 + max(左, 右)` 给两半等宽，保证胶囊以挖孔为轴对称。按各自内容取值后较窄的一半被拉回中心，整簇向宽的一侧滑过去。修订版把 state 2 交回原生对称取值，胶囊重新居中。
+
+问题二：左侧已有其他正在进行的实时活动时，右侧消息岛 / 电话岛被撑到接近半屏宽，且侧圆标与胶囊之间出现异常大的空白。根因有两层：
+
+- 边界钩子此前从未生效：反射时把 `calculateBounds`（方法）当成字段查找，`getDeclaredField` 抛异常被静默吞掉。改为按方法签名 `getDeclaredMethod("calculateBounds", CapsuleBoundary, CapsuleBoundary, int)` 挂载。
+- 双岛（state 3）原生边界里，侧圆标停靠位置依赖按 `fMax2` 预留后的主岛边界。只收紧主岛而不重算圆标偏移，圆标会留在原位、与收紧后的胶囊拉开距离。修订版在主岛边界按内容收紧后，用与原生相同的公式重算侧圆标 `xOffset`，圆标紧贴胶囊、只保留固定 padding 间距。
+
+同批做的清理与健壮性修复：
+
+- 删除 `relaxDualFloor` 模板地板方案：原生 `generateLeftIslandView` / `generateRightIslandView` 对我方 bean 直接 `setContentView(我方行)` 并 `return null`，模板视图根本不会 inflate，挂在模板类上的钩子从不触发，属无效路径。
+- 行内测量：供应商估宽大于实际所需时收缩到 `max(高度, 实际所需)`，去掉胶囊内部的死黑空白；文字超出时在胶囊内滚动，不再把胶囊撑过状态栏。
+- `EntryStore.post` 的 fingerprint 比较改用 `Objects.equals`，修复合成 / 第三方通知缺 fingerprint 时的空指针。
+- 新增 `dump_tree`、`dump_prefs` 诊断广播，便于现场核对布局与偏好。
+
+版本保持 `versionCode = 39`、`versionName = "0.1.33"`，沿用原模块相同签名，可覆盖安装。
 
 ## 横屏跟随状态栏，不再常驻应用中央
 

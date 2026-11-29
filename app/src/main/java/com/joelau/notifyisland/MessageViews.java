@@ -43,12 +43,20 @@ final class MessageViews {
                 super.onMeasure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));
                 // Take the room the native capsule still offers rather than clipping a glyph:
                 // a too tight parent width used to slice the last character in half.
-                int needed=padding;
+                int needed=padding;StringBuilder kids=new StringBuilder();
                 for(int i=0;i<getChildCount();i++){
                     View child=getChildAt(i);
-                    needed+=(i==0?0:spacing)+(child instanceof TextSlot slot
-                            ?slot.requiredWidth()
-                            :Math.max(child.getMeasuredWidth(),child instanceof IslandIconView?Math.round(h*.60f):0));
+                    int cw=child instanceof TextSlot slot?slot.requiredWidth()
+                            :Math.max(child.getMeasuredWidth(),child instanceof IslandIconView?Math.round(h*.60f):0);
+                    needed+=(i==0?0:spacing)+cw;
+                    kids.append('[').append(child.getClass().getSimpleName()).append(" mw=").append(child.getMeasuredWidth()).append(" req=").append(cw).append(']');
+                }
+                if(needed<w){
+                    // The supplier estimate can overshoot a short row (e.g. a fixed wide
+                    // capsule left on): never leave dead black space inside the pill, shrink
+                    // to what the children actually need while keeping the island height.
+                    w=Math.max(h,needed);
+                    super.onMeasure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));
                 }
                 if(needed>w&&MeasureSpec.getMode(widthSpec)!=MeasureSpec.UNSPECIFIED){
                     // The parent only knows the native island max width, which reaches across
@@ -63,7 +71,8 @@ final class MessageViews {
                     if(child instanceof TextSlot slot)slot.schedule();
                 }
                 String size="mode="+MeasureSpec.getMode(widthSpec)+" spec="+MeasureSpec.getSize(widthSpec)
-                        +" supplier="+width.getAsInt()+" w="+w+" h="+h+" measured="+getMeasuredWidth();
+                        +" supplier="+width.getAsInt()+" needed="+needed+" w="+w+" h="+h+" measured="+getMeasuredWidth()
+                        +" text=\""+right+"\" kids="+kids;
                 if(!size.equals(LAST_HALF_SIZE.get(String.valueOf(left)))){
                     LAST_HALF_SIZE.put(String.valueOf(left),size);
                     android.util.Log.i("NotifyIsland","Pill half left="+left+" "+size);

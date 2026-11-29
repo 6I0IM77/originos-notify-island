@@ -14,9 +14,9 @@ final class EntryStore<T> {
     private long sequence; private String active;
     Entry<T> post(String key,String pkg,String conversation,String fingerprint,int reported,T value,long now,boolean call){
         Entry<T> old=entries.get(key);
-        if(old!=null&&old.fingerprint.equals(fingerprint)&&old.count>=reported)return null;
+        if(old!=null&&Objects.equals(old.fingerprint,fingerprint)&&old.count>=reported)return null;
         int count=Math.max(1,reported);
-        if(old!=null)count=Math.max(count,old.count+(old.fingerprint.equals(fingerprint)?0:1));
+        if(old!=null)count=Math.max(count,old.count+(Objects.equals(old.fingerprint,fingerprint)?0:1));
         Entry<T> next=new Entry<>(key,pkg,conversation,fingerprint,count,value,++sequence,now,call);
         entries.put(key,next);
         // A call notification must never become the message on screen or the badge source.
