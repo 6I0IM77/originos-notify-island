@@ -31,7 +31,7 @@ final class NativeIsland {
     private CardPullGesture cardPull;
     private final Field materialContainer,transitionAnimator;
     private final Field strokePathMain;
-    private final Method materialAppearance;
+    private final Method materialAppearance,sideIsland;
     private final Paint capsulePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
     // The environment-colour fill is sampled once when the module builds the capsule content,
     // then reused on every native draw. RemotePreferences is never read from the draw path.
@@ -137,7 +137,7 @@ final class NativeIsland {
         strokePathMain=stroke;
         type("view.CapsuleContentView").getMethod("setVisibleAmount",float.class);
         animatorType.getMethod("updateCapsuleBounds");animatorType.getMethod("isAnimationRunning");
-        type("data.AtomIslandDisplayController").getMethod("getSideIsland");
+        sideIsland=type("data.AtomIslandDisplayController").getMethod("getSideIsland");
         type("data.AtomIslandDisplayController").getMethod("updateRealToShow",ArrayList.class);
         type("state.IslandAmbientState").getMethod("disableNextAnimation");
         animatorType.getMethod("drawBounds",android.graphics.Canvas.class);
@@ -306,8 +306,9 @@ final class NativeIsland {
             Field capLeft=fieldIn(animatorType,"mCapContentLeft");
             Field capRight=fieldIn(animatorType,"mCapContentRight");
             Field capPadding=fieldIn(animatorType,"mCapPadding");
+            Field maxWidthRight=fieldIn(animatorType,"mMaxWidthRight");
             Field boundsXOff=boundaryType.getField("xOffset");
-            for(Field field:new Field[]{mainBounds,animatorCutout,capLeft,capRight,capPadding,boundsXOff})field.setAccessible(true);
+            for(Field field:new Field[]{mainBounds,animatorCutout,capLeft,capRight,capPadding,boundsXOff,maxWidthRight})field.setAccessible(true);
             Method boundsMethod=animatorType.getDeclaredMethod("calculateBounds",boundaryType,boundaryType,int.class);
             boundsMethod.setAccessible(true);
             host.module.hook(boundsMethod).intercept(chain->{
@@ -327,27 +328,23 @@ final class NativeIsland {
                             +" side="+boundsLeft.getFloat(side)+"/"+boundsRight.getFloat(side);
                     if(!size.equals(boundsLog)){boundsLog=size;host.module.info("Bounds: "+size);}
                     boolean ours=carriesModuleContent(leftContent)||carriesModuleContent(rightContent);
-                    // Single island (2) keeps the native symmetric bounds: both halves pay the
-                    // widest half's width so the pill stays centered on the cutout. Overriding them
-                    // per-half hugs content but slides the whole cluster toward the wider side, which
-                    // reads as the message drifting right. Only the dual state (3) needs the main
-                    // bounds to follow our measured halves, and even there the side circle offset
-                    // has to be recomputed to keep it docked.
+                    // Dual state: never move the main capsule's left edge or the side island.
+                    // The native layout already determines the official left position; the module
+                    // only caps how far the rightmost island may grow toward the status-bar icons.
                     if(state==3&&leftWidth>0&&rightWidth>0&&ours){
-                        float half=cutout/2f;
-                        float newLeft=half+leftWidth,newRight=half+rightWidth;
-                        boundsLeft.setFloat(main,newLeft);
-                        boundsRight.setFloat(main,newRight);
-                        // The native side circle was docked against the reserved fMax2 main bounds.
-                        // Once both main halves follow our measured content, the side xOffset must be
-                        // recomputed the same way; otherwise the circle keeps its old outward position
-                        // and a wide gap opens between the side island and the message pill.
-                        float mainX=boundsXOff.getFloat(main);
-                        float sideR=boundsRight.getFloat(side);
-                        boolean ltr=leftContent.getLayoutDirection()==View.LAYOUT_DIRECTION_LTR;
-                        float off=ltr?mainX-newLeft-padding-sideR:newRight+padding+sideR+mainX;
-                        boundsXOff.setFloat(side,off);
-                        host.module.info("Bounds follow content "+size);
+                        // The official widest collapsed pill is 60% of the screen (756/1260).
+                        // Keep the native left edge untouched and pull only the right edge in,
+                        // so the whole island ends at the same width as the reference screenshot.
+                        android.util.DisplayMetrics metrics=leftContent.getResources().getDisplayMetrics();
+                        int screen=Math.min(metrics.widthPixels,metrics.heightPixels);
+                        float total=Math.round(screen*756f/1260f);
+                        float left=boundsLeft.getFloat(main);
+                        float cap=total-left;
+                        float right=boundsRight.getFloat(main);
+                        if(right>cap){
+                            boundsRight.setFloat(main,cap);
+                            host.module.info("Bounds total cap "+total+" right "+right+" -> "+cap+" "+size);
+                        }
                     }
                 }catch(Throwable t){host.module.error("Bounds inspection",t);}
                 return result;
@@ -696,7 +693,8 @@ final class NativeIsland {
             capsuleColors.put(container,IslandTint.capsule(IslandTint.of(ctx,e.pkg,tintSource)));
         }
         LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->nativeDimension(capsuleHeight,container),left,e.pkg,sender(e),rightText(e),portrait,displayMode(),
-                host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null);
+                host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null,
+                ()->!left&&otherIslandActivity()?officialHalfWidth(capsule,container):0);
         if(left)capsuleIcon=new java.lang.ref.WeakReference<>((IslandIconView)row.getChildAt(0));
         lastCapsule.put(left,new java.lang.ref.WeakReference<>(capsule));
         final boolean isLeft=left;
@@ -754,6 +752,18 @@ final class NativeIsland {
     }
     private int nativeDimension(Field field,Object container){
         try{return field.getInt(container);}catch(IllegalAccessException ex){throw new IllegalStateException(ex);}
+    }
+    /** True while another live activity occupies the island beside the message pill. */
+    private boolean otherIslandActivity(){
+        try{return sideIsland.invoke(displayInstance.invoke(null))!=null;}
+        catch(Throwable ignored){return false;}
+    }
+    /** Widest legal half of the native island, leaving the status-bar icon cluster clear. */
+    private int officialHalfWidth(View capsule,Object container){
+        android.util.DisplayMetrics metrics=capsule.getResources().getDisplayMetrics();
+        int screen=Math.min(metrics.widthPixels,metrics.heightPixels);
+        int height=nativeDimension(capsuleHeight,container),cutout=nativeDimension(centerCutout,container);
+        return MessageViews.halfWidth(screen,cutout,height,true);
     }
     private int halfWidth(View capsule,Object container,EntryStore.Entry<Intent> e,boolean left){
         android.util.DisplayMetrics metrics=capsule.getResources().getDisplayMetrics();

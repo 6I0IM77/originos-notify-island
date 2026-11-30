@@ -21,6 +21,11 @@ final class MessageViews {
     }
     static LinearLayout half(Context context,IntSupplier width,IntSupplier heightSource,boolean left,String pkg,
             String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread)throws Exception{
+        return half(context,width,heightSource,left,pkg,sender,right,portrait,mode,unread,()->0);
+    }
+    static LinearLayout half(Context context,IntSupplier width,IntSupplier heightSource,boolean left,String pkg,
+            String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread,
+            java.util.function.IntSupplier hardCap)throws Exception{
         int height=heightSource.getAsInt();
         int edge=Math.round(height*.30f),gap=Math.round(height*.12f);
         final boolean badge=!left&&unread!=null;
@@ -63,6 +68,10 @@ final class MessageViews {
                     // the status bar. Never grow past our own ceiling: past it the text scrolls
                     // instead, so the clock and the battery/wifi cluster stay uncovered.
                     int cap=Math.min(MeasureSpec.getSize(widthSpec),sideCeiling(context,h));
+                    // With another activity beside it, the right half may grow only to the
+                    // native island's official widest half, not the larger container width.
+                    int hard=hardCap.getAsInt();
+                    if(hard>0)cap=Math.min(cap,hard);
                     if(cap>w){w=Math.min(needed,cap);
                         super.onMeasure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));}
                 }
@@ -71,7 +80,7 @@ final class MessageViews {
                     if(child instanceof TextSlot slot)slot.schedule();
                 }
                 String size="mode="+MeasureSpec.getMode(widthSpec)+" spec="+MeasureSpec.getSize(widthSpec)
-                        +" supplier="+width.getAsInt()+" needed="+needed+" w="+w+" h="+h+" measured="+getMeasuredWidth()
+                        +" supplier="+width.getAsInt()+" hard="+hardCap.getAsInt()+" needed="+needed+" w="+w+" h="+h+" measured="+getMeasuredWidth()
                         +" text=\""+right+"\" kids="+kids;
                 if(!size.equals(LAST_HALF_SIZE.get(String.valueOf(left)))){
                     LAST_HALF_SIZE.put(String.valueOf(left),size);
