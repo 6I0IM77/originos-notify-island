@@ -68,6 +68,19 @@ final class IslandTint{
         return new SurfaceDrawable(colors==null?FALLBACK:colors,cornerRadius);
     }
 
+    /**
+     * Collapsed capsule fill: the same avatar/icon hue as the card, pressed into a dark surface
+     * so white island text and the status bar glyphs keep their contrast.
+     */
+    static int capsule(int[] colors){
+        int[] source=colors==null?FALLBACK:colors;
+        int base=boost(mix(source[0],source[1],0.45f),1.18f);
+        float[] hsv=new float[3];Color.colorToHSV(base,hsv);
+        hsv[1]=clamp01(hsv[1]*0.88f);
+        hsv[2]=Math.max(0.10f,Math.min(0.26f,hsv[2]));
+        return Color.HSVToColor(hsv);
+    }
+
     private static int iconTone(Context context,String pkg){
         if(pkg==null)return 0;
         int[] cached=ICON_CACHE.get(pkg);

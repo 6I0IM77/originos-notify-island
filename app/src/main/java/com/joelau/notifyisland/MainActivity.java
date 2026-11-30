@@ -61,6 +61,7 @@ public final class MainActivity extends Activity implements App.Listener {
                     .putBoolean("call_contact_avatar",prefs.getBoolean("call_contact_avatar",true))
                     .putBoolean("call_island_all",prefs.getBoolean("call_island_all",true))
                     .putInt("call_settle_ms",prefs.getInt("call_settle_ms",300))
+                    .putBoolean("custom_bg",prefs.getBoolean("custom_bg",false))
                     .putInt("show_seconds",prefs.getInt("show_seconds",8)).putStringSet("scope_packages",new HashSet<>(prefs.getStringSet("scope_packages",Wire.DEFAULTS)))
                     .putString("bridge_token",UUID.randomUUID().toString()).putBoolean("initialized",true).apply();
             }
@@ -115,6 +116,10 @@ public final class MainActivity extends Activity implements App.Listener {
         addSwitch(display,"count","show_count","未读数量","在消息岛右侧显示消息数量",true);divider(display,64);
         addSwitch(display,"wide","wide","扩展显示","使用固定的扩展胶囊尺寸，关闭后按内容自动适应；超出可用宽度的文字滚动显示",false);
 
+        section("消息岛 · 外观","原子岛的背景由谁绘制");
+        LinearLayout backgroundPanel=panel();
+        addSwitch(backgroundPanel,"palette","custom_bg","自定义原子岛背景","开启后胶囊按发送人头像或应用图标的环境色绘制，展开卡片沿用取色渐变；关闭后完全使用系统原生原子岛背景",false);
+
         section("通话岛 · 实时状态","微信、QQ 等第三方语音通话的岛内显示");
         LinearLayout callPanel=panel();
         addSwitch(callPanel,"call","call_island","通话上岛","语音或视频通话时，左侧显示联系人与头像、右侧实时显示通话时长，通话结束自动撤岛",true);divider(callPanel,64);
@@ -159,7 +164,8 @@ public final class MainActivity extends Activity implements App.Listener {
             MessageDisplay style=displayMode();
             sendBroadcast(new Intent(Wire.RELOAD).setPackage(Wire.SYSUI).putExtra("op","reload")
                 .putExtra("left",style.avatarLeft?MessageDisplay.LEFT_AVATAR:MessageDisplay.LEFT_ICON)
-                .putExtra("right",style.contentRight?MessageDisplay.RIGHT_CONTENT:MessageDisplay.RIGHT_NAME));
+                .putExtra("right",style.contentRight?MessageDisplay.RIGHT_CONTENT:MessageDisplay.RIGHT_NAME)
+                .putExtra("custom_bg",prefs.getBoolean("custom_bg",false)));
         }catch(Throwable ignored){}
     }
     /** 显示样式改动：带上新值并让模块重建当前岛，立即可见。 */
@@ -347,6 +353,7 @@ public final class MainActivity extends Activity implements App.Listener {
                 case "avatar"->{canvas.drawRoundRect(3,3,21,21,5,5,paint);canvas.drawCircle(12,9,3,paint);canvas.drawArc(6,13,18,23,200,140,false,paint);}
                 case "sender"->{canvas.drawCircle(8,8,3,paint);canvas.drawArc(2,13,14,23,190,160,false,paint);canvas.drawLine(16,8,22,8,paint);canvas.drawLine(16,13,22,13,paint);canvas.drawLine(16,18,20,18,paint);}
                 case "wide"->{canvas.drawRoundRect(2,6,22,18,4,4,paint);canvas.drawLine(7,12,17,12,paint);p.moveTo(9,10);p.lineTo(7,12);p.lineTo(9,14);p.moveTo(15,10);p.lineTo(17,12);p.lineTo(15,14);canvas.drawPath(p,paint);}
+                case "palette"->{canvas.drawCircle(12,12,9,paint);canvas.drawCircle(8,9,1.5f,paint);canvas.drawCircle(13,7,1.5f,paint);canvas.drawCircle(17,11,1.5f,paint);canvas.drawCircle(16,16,1.5f,paint);p.moveTo(9,16);p.lineTo(12,19);canvas.drawPath(p,paint);}
                 case "pin"->{p.moveTo(8,3);p.lineTo(16,3);p.lineTo(15,10);p.lineTo(18,14);p.lineTo(6,14);p.lineTo(9,10);p.close();p.moveTo(12,14);p.lineTo(12,22);canvas.drawPath(p,paint);}
                 case "call"->{p.moveTo(6,3);p.lineTo(10,3);p.lineTo(11,8);p.lineTo(8,9);p.quadTo(9,15,15,16);p.lineTo(16,13);p.lineTo(21,14);p.lineTo(21,18);p.quadTo(21,21,18,21);p.quadTo(7,20,3,9);p.quadTo(2,5,6,3);canvas.drawPath(p,paint);}
                 case "chevron"->{p.moveTo(9,5);p.lineTo(15,12);p.lineTo(9,19);canvas.drawPath(p,paint);}

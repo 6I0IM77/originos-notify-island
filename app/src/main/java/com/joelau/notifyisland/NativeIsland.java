@@ -1,7 +1,10 @@
 package com.joelau.notifyisland;
 import android.app.*;
 import android.content.*;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.drawable.*;
 import android.os.*;
 import android.text.TextUtils;
@@ -27,7 +30,15 @@ final class NativeIsland {
     private boolean directSmallLaunch;
     private CardPullGesture cardPull;
     private final Field materialContainer,transitionAnimator;
+    private final Field strokePathMain;
     private final Method materialAppearance;
+    private final Paint capsulePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    // The environment-colour fill is sampled once when the module builds the capsule content,
+    // then reused on every native draw. RemotePreferences is never read from the draw path.
+    private final Map<Object,Integer> capsuleColors=new WeakHashMap<>();
+    private volatile boolean customBackground;
+    private volatile boolean currentMainOurs;
+    private boolean capsulePaintFailed;
     private final Object cardViewTag=new Object();
     // The capsule currently showing our expanded card, and the entry it belongs to. Used to
     // notice the card folding back into the small pill so the normal auto-hide can be re-armed.
@@ -121,6 +132,9 @@ final class NativeIsland {
         Class<?> animatorType=type("animation.ContainerAnimatorCommon");
         materialAppearance=animatorType.getMethod("updateBlurAppearance",boolean.class);
         materialContainer=type("animation.AbsContainerAnimator").getDeclaredField("mContainer");materialContainer.setAccessible(true);
+        Field stroke=null;
+        try{stroke=animatorType.getDeclaredField("mStrokePathMain");stroke.setAccessible(true);}catch(NoSuchFieldException ignored){} // optional on older profiles
+        strokePathMain=stroke;
         type("view.CapsuleContentView").getMethod("setVisibleAmount",float.class);
         animatorType.getMethod("updateCapsuleBounds");animatorType.getMethod("isAnimationRunning");
         type("data.AtomIslandDisplayController").getMethod("getSideIsland");
@@ -129,7 +143,13 @@ final class NativeIsland {
         animatorType.getMethod("drawBounds",android.graphics.Canvas.class);
         animatorType.getMethod("animateToTransition");
         transitionAnimator=animatorType.getDeclaredField("mIslandTransitionAnimator");transitionAnimator.setAccessible(true);
+        refreshAppearance();
     }
+    void refreshAppearance(){
+        customBackground=host.prefs.getBoolean("custom_bg",false);
+        if(!customBackground)capsuleColors.clear();
+    }
+    void clearCapsuleBackgrounds(){capsuleColors.clear();}
     private Class<?> type(String name)throws ClassNotFoundException{return Class.forName("com.vivo.island."+name,false,cl);}
     private Object call(Object o,String method,Class<?> t,Object value)throws Exception{return o.getClass().getMethod(method,t).invoke(o,value);}
     private Object read(Object o,String method)throws Exception{return o.getClass().getMethod(method).invoke(o);}
@@ -156,6 +176,7 @@ final class NativeIsland {
             try{
                 Object display=displayInstance.invoke(null);
                 Object main=read(display,"getMainIsland"),side=read(display,"getSideIsland");
+                currentMainOurs=ours(main);
                 host.module.info("Multi-island after: main="+beanId(main)+" side="+beanId(side));
             }catch(Throwable t){host.module.error("Describe islands",t);}
             return result;
@@ -175,7 +196,9 @@ final class NativeIsland {
             // Native callbacks may change View visibility. Never redraw the retired black
             // capsule even then; native layout, state updates and input cleanup still run.
             if(transaction!=null&&transaction.animator==chain.getThisObject())return null;
-            return chain.proceed();
+            Object result=chain.proceed();
+            paintCapsuleBackground(chain.getArg(0),chain.getThisObject());
+            return result;
         });
         host.module.hook(type("animation.ContainerAnimatorCommon").getMethod("animateToTransition")).intercept(chain->{
             Object result=chain.proceed();
@@ -355,6 +378,7 @@ final class NativeIsland {
     private int callTextWidth=-1;
     private int callGeneration;
     void showCallIsland(String pkg,long startedAt,String peer,android.graphics.Bitmap avatar)throws Exception{
+        currentMainOurs=true;
         callPackage=pkg;callStarted=startedAt;callName=peer==null||peer.isBlank()?"通话":peer;callAvatar=avatar;callSession=true;
         callTextHeight=0;callTextWidth=-1;
         notifyCallIsland();
@@ -420,6 +444,7 @@ final class NativeIsland {
     }
     void destroyCallIsland()throws Exception{
         if(!callSession)return;
+        if(host.store.active()==null){currentMainOurs=false;capsuleColors.clear();}
         callSession=false;callTicking=false;callLabel=null;callPackage=null;callUntimed=false;
         callTextHeight=0;callTextWidth=-1;
         receiverClass.getMethod("deleteAtomIsland",String.class).invoke(receiver,Wire.PREFIX+CALL_KEY);
@@ -507,6 +532,7 @@ final class NativeIsland {
         String pkg=callPackage==null?"android":callPackage;
         String name=callName==null?"通话":callName;
         android.graphics.Bitmap avatar=callAvatar;
+        if(customBackground)capsuleColors.put(container,IslandTint.capsule(IslandTint.of(ctx,pkg,avatar)));
         String duration=callDuration();
         // Keep the row tight around the actual clock. The ticker below watches the measured
         // width and re-renders only when the clock grows into a wider format, so there is no
@@ -635,12 +661,40 @@ final class NativeIsland {
             return result;
         });
     }
+    /**
+     * Replaces the native black capsule fill with the environment colour sampled from the
+     * sender portrait or app icon. Only module-owned islands are touched; a system music or
+     * call island keeps the OEM surface. The native path, shadow and stroke are left intact.
+     */
+    private void paintCapsuleBackground(Object canvasArg,Object animator){
+        if(!customBackground||!(canvasArg instanceof Canvas))return;
+        try{
+            Object container=materialContainer.get(animator);
+            if(container==null)return;
+            if(!currentMainOurs||!capsuleColors.containsKey(container))return;
+            if(strokePathMain==null)return;
+            Path path=(Path)strokePathMain.get(animator);
+            if(path==null||path.isEmpty())return;
+            Integer sampled=capsuleColors.get(container);
+            capsulePaint.setShader(null);
+            capsulePaint.setStyle(Paint.Style.FILL);
+            capsulePaint.setColor(sampled==null?IslandTint.capsule(null):sampled);
+            capsulePaint.setAlpha(255);
+            ((Canvas)canvasArg).drawPath(path,capsulePaint);
+        }catch(Throwable t){
+            if(!capsulePaintFailed){capsulePaintFailed=true;host.module.error("Paint capsule background",t);}
+        }
+    }
     private boolean suppressNativeMaterial(Object container){
         return container!=null&&((cardMotion!=null&&cardMotion.covers(container))||(cleanup!=null&&cleanup.container==container));
     }
     private View half(ViewGroup capsule,Object bean,EntryStore.Entry<Intent> e,boolean left)throws Exception{
         Object container=parentContainer.get(capsule);
         android.graphics.Bitmap portrait=usesPortrait()?avatar(e):null;
+        if(customBackground){
+            android.graphics.Bitmap tintSource=portrait!=null?portrait:avatar(e);
+            capsuleColors.put(container,IslandTint.capsule(IslandTint.of(ctx,e.pkg,tintSource)));
+        }
         LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->nativeDimension(capsuleHeight,container),left,e.pkg,sender(e),rightText(e),portrait,displayMode(),
                 host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null);
         if(left)capsuleIcon=new java.lang.ref.WeakReference<>((IslandIconView)row.getChildAt(0));
@@ -730,6 +784,7 @@ final class NativeIsland {
         show(e,unread);
     }
     void show(EntryStore.Entry<Intent> e,int unread)throws Exception{
+        currentMainOurs=true;
         if(cleanup!=null)endHandoffCleanup(cleanup,"new module content");
         cardCapsule=null;openCard=null;cardVisible=false;
         Object b=builderClass.getDeclaredConstructor().newInstance();
@@ -781,6 +836,8 @@ final class NativeIsland {
     }
     void remove(String key)throws Exception{
         if(openCard!=null&&openCard.key.equals(key)){openCard=null;cardCapsule=null;}
+        capsuleColors.clear();
+        currentMainOurs=false;
         receiverClass.getMethod("deleteAtomIsland",String.class).invoke(receiver,Wire.PREFIX+key);
     }    void launch(PendingIntent pi,boolean small)throws Exception{
         if(small)throw new IllegalStateException("Use the native multiwindow handoff");
@@ -1009,8 +1066,9 @@ final class NativeIsland {
                     +String.format("#%06X #%06X #%06X",tint[0]&0xffffff,tint[1]&0xffffff,tint[2]&0xffffff));
         }
         // The card carries the three hues sampled from the portrait, spread as one broad wash with
-        // soft pools on top; the collapsed pill keeps the native surface.
-        box.setBackground(IslandTint.card(tint,dp(32)));
+        // soft pools on top. With the custom-background switch off the card stays transparent, so
+        // the native island surface shows through unchanged.
+        box.setBackground(customBackground?IslandTint.card(tint,dp(32)):null);
         LinearLayout header=MessageViews.header(ctx,e.pkg,sender(e),portrait,fg);
         box.addView(header,new LinearLayout.LayoutParams(-1,dp(28)));
         TextView title=(TextView)header.getChildAt(1);

@@ -34,6 +34,7 @@ final class IslandHost {
             if(!"reload".equals(op)&&!"apply".equals(op))return;
             try{
                 String left=i.getStringExtra("left"),right=i.getStringExtra("right");
+                if(i.hasExtra("custom_bg"))prefs.edit().putBoolean("custom_bg",i.getBooleanExtra("custom_bg",false)).apply();
                 if(left!=null||right!=null){
                     android.content.SharedPreferences.Editor editor=prefs.edit();
                     if(left!=null)editor.putString(MessageDisplay.LEFT_PREF,left);
@@ -41,6 +42,7 @@ final class IslandHost {
                     editor.apply();
                 }
                 module.info("Settings "+op+" requested");
+                if(nativeIsland!=null)nativeIsland.refreshAppearance();
                 EntryStore.Entry<Intent> current=store.active();
                 if(current==null){hide();return;}
                 if("apply".equals(op)){
@@ -136,6 +138,7 @@ final class IslandHost {
     }
     private void settingsChanged(){
         if(failed)return;
+        if(nativeIsland!=null)nativeIsland.refreshAppearance();
         if(!prefs.getBoolean("enabled",true)){store.clear();hide();return;}
         store.filter(prefs.getStringSet("scope_packages",Wire.DEFAULTS));
         EntryStore.Entry<Intent> e=store.active();
@@ -143,7 +146,7 @@ final class IslandHost {
     }
     void hide(){
         ++alarmVersion;
-        if(nativeIsland!=null){nativeIsland.resetCardMotion();}
+        if(nativeIsland!=null){nativeIsland.resetCardMotion();nativeIsland.clearCapsuleBackgrounds();}
         if(visibleKey!=null){try{nativeIsland.remove(visibleKey);}catch(Throwable t){module.error("Remove island",t);}visibleKey=null;}
     }
     /**
