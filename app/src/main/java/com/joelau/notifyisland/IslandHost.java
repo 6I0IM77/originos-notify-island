@@ -11,13 +11,18 @@ final class IslandHost {
     final EntryStore<Intent> store=new EntryStore<>();
     private final ClassLoader loader;
     private Context context; private NativeIsland nativeIsland;
+    /** SystemUI's remote settings are read-only; pickup state lives in a writable local file. */
+    private SharedPreferences pickupPrefs;
     private String visibleKey; private boolean failed; private long alarmVersion;
     private boolean launchingSmall;
+    private String pickupKey; private EntryStore.Entry<Intent> pickupEntry;
+    private long pickupExpireAt; private long pickupSeq; private PendingIntent pickupClick;
     private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->main.post(this::settingsChanged);
     IslandHost(ModuleMain m,SharedPreferences p,ClassLoader cl){module=m;prefs=p;loader=cl;}
     boolean available(){return nativeIsland!=null&&!failed;}
     void attach(Service service){
         if(context!=null)return;context=service.getApplicationContext();
+        pickupPrefs=context.getSharedPreferences("pickup_state",Context.MODE_PRIVATE);
         try{nativeIsland=new NativeIsland(this,loader,context);nativeIsland.install();}
         catch(Throwable t){failed=true;module.error("Native island capability mismatch",t);}
         Wire.register(context,new BroadcastReceiver(){public void onReceive(Context c,Intent i){
@@ -55,6 +60,12 @@ final class IslandHost {
             catch(Throwable t){module.error("Reload island",t);}
         }},Wire.RELOAD,null);
         Wire.register(context,new BroadcastReceiver(){public void onReceive(Context c,Intent i){
+            if(!prefs.getString("bridge_token","").equals(i.getStringExtra("token")))return;
+            pickup(i);
+        }},Wire.PICKUP,null);
+        Wire.register(context,new BroadcastReceiver(){public void onReceive(Context c,Intent i){
+            String pickupOp=i.getStringExtra("op");
+            if("pickup".equals(pickupOp)||"pickup_remove".equals(pickupOp)){pickup(i);return;}
             if("diagnose_icon".equals(i.getStringExtra("op"))){nativeIsland.dumpIconDiagnostics();return;}
             if("dump_tree".equals(i.getStringExtra("op"))){nativeIsland.dumpTree();return;}
             if("dump_prefs".equals(i.getStringExtra("op"))){
@@ -71,6 +82,90 @@ final class IslandHost {
         prefs.registerOnSharedPreferenceChangeListener(settings);
         module.info("Native island adapter ready");
         calls.start();
+        restorePickup();
+    }
+    /** A pickup code came from any app or SMS notification, outside the message scope. */
+    private void pickup(Intent i){
+        String code=i.getStringExtra("pickup_code");
+        if(code==null||code.isBlank())return;
+        code=code.trim().toUpperCase(java.util.Locale.ROOT);
+        if("pickup_remove".equals(i.getStringExtra("op"))){
+            if(code.equals(pickupPrefs.getString("code","")))clearPickup();
+            return;
+        }
+        if(!prefs.getBoolean("enabled",true)||!prefs.getBoolean("pickup_code",true))return;
+        long post=i.getLongExtra("pickup_time",0L);
+        if(post>0&&System.currentTimeMillis()-post>PickupCodes.TTL_MS)return;
+        String station=i.getStringExtra("pickup_station");
+        String label=i.getStringExtra("label");
+        String courier=i.getStringExtra("pickup_courier");
+        String pkg=i.getStringExtra("package");
+        if(pkg==null||pkg.isBlank())return;
+        PendingIntent click=i.getParcelableExtra("click");
+        String key=PickupCodes.KEY_PREFIX+code;
+        if(pickupKey!=null&&!pickupKey.equals(key)){try{nativeIsland.remove(pickupKey);}catch(Throwable t){module.error("Remove old pickup",t);}}
+        Intent payload=new Intent();
+        payload.putExtra("title",station==null||station.isBlank()?"取件码":station);
+        payload.putExtra("body",code);
+        payload.putExtra("pickup_code",code);
+        payload.putExtra("pickup_station",station);
+        payload.putExtra("pickup_courier",courier);
+        payload.putExtra("label",label);
+        payload.putExtra("click",click);
+        pickupEntry=new EntryStore.Entry<>(key,pkg,"pickup:"+code,code,0,payload,++pickupSeq,SystemClock.elapsedRealtime(),false);
+        pickupKey=key;pickupClick=click;
+        pickupExpireAt=System.currentTimeMillis()+PickupCodes.TTL_MS;
+        pickupPrefs.edit().putString("code",code).putString("station",station==null?"":station)
+                .putString("label",label==null?"":label).putString("pkg",pkg)
+                .putString("courier",courier==null?"":courier).putLong("expire_at",pickupExpireAt).apply();
+        try{nativeIsland.show(pickupEntry,0);}catch(Throwable t){module.error("Show pickup island",t);}
+        module.info("Pickup island code="+code+" station="+station+" pkg="+pkg);
+        schedulePickup();
+    }
+    private void schedulePickup(){
+        long code=pickupSeq;
+        long delay=Math.max(1000L,pickupExpireAt-System.currentTimeMillis());
+        main.postDelayed(()->{if(code==pickupSeq&&pickupExpireAt>0&&System.currentTimeMillis()>=pickupExpireAt)clearPickup();},delay);
+    }
+    void clearPickup(){
+        if(pickupKey!=null){try{nativeIsland.remove(pickupKey);}catch(Throwable t){module.error("Remove pickup",t);}}
+        pickupKey=null;pickupEntry=null;pickupExpireAt=0;pickupClick=null;pickupSeq++;
+        pickupPrefs.edit().remove("code").remove("station").remove("label")
+                .remove("pkg").remove("courier").remove("expire_at").apply();
+        module.info("Pickup island cleared");
+    }
+    EntryStore.Entry<Intent> entryForId(String id){
+        if(id==null)return null;
+        String key=id.startsWith(Wire.PREFIX)?id.substring(Wire.PREFIX.length()):id;
+        if(pickupEntry!=null&&key.equals(pickupKey))return pickupEntry;
+        return store.get(key);
+    }
+    private void restorePickup(){
+        try{
+            String code=pickupPrefs.getString("code","");
+            if(code.isEmpty())return;
+            long expire=pickupPrefs.getLong("expire_at",0L);
+            if(expire<=System.currentTimeMillis()){clearPickup();return;}
+            String station=pickupPrefs.getString("station","");
+            String label=pickupPrefs.getString("label","");
+            String pkg=pickupPrefs.getString("pkg","");
+            String courier=pickupPrefs.getString("courier","");
+            if(pkg.isEmpty())return;
+            Intent payload=new Intent().putExtra("title",station.isEmpty()?"取件码":station)
+                    .putExtra("body",code).putExtra("pickup_code",code).putExtra("pickup_station",station)
+                    .putExtra("pickup_courier",courier).putExtra("label",label);
+            PendingIntent click=null;
+            try{
+                Intent launch=context.getPackageManager().getLaunchIntentForPackage(pkg);
+                if(launch!=null){launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);click=PendingIntent.getActivity(context,0,launch,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
+            }catch(Throwable ignored){}
+            payload.putExtra("click",click);
+            pickupEntry=new EntryStore.Entry<>(PickupCodes.KEY_PREFIX+code,pkg,"pickup:"+code,code,0,payload,++pickupSeq,SystemClock.elapsedRealtime(),false);
+            pickupKey=PickupCodes.KEY_PREFIX+code;pickupExpireAt=expire;pickupClick=click;
+            nativeIsland.show(pickupEntry,0);
+            schedulePickup();
+            module.info("Pickup island restored code="+code);
+        }catch(Throwable t){module.error("Restore pickup island",t);}
     }
     private void receive(Intent i)throws Exception{
         if(failed)return;
@@ -129,6 +224,7 @@ final class IslandHost {
      * used to leave the small island sitting on screen for two minutes.
      */
     void rearm(EntryStore.Entry<Intent> e){
+        if(e!=null&&PickupCodes.isPickupKey(e.key))return;
         long alarm=++alarmVersion;
         if(prefs.getBoolean("permanent",false))return;
         long delay=Math.max(3,Math.min(30,prefs.getInt("show_seconds",8)))*1000L;
@@ -139,7 +235,8 @@ final class IslandHost {
     private void settingsChanged(){
         if(failed)return;
         if(nativeIsland!=null)nativeIsland.refreshAppearance();
-        if(!prefs.getBoolean("enabled",true)){store.clear();hide();return;}
+        if(!prefs.getBoolean("enabled",true)){store.clear();hide();clearPickup();return;}
+        if(!prefs.getBoolean("pickup_code",true))clearPickup();
         store.filter(prefs.getStringSet("scope_packages",Wire.DEFAULTS));
         EntryStore.Entry<Intent> e=store.active();
         if(e==null)hide();else try{show(e);}catch(Throwable t){fail(t);}
@@ -261,6 +358,7 @@ final class IslandHost {
     void callSwipeAway(){calls.dismissed();}
     void dismiss(String key){store.dismissConversation(key);hide();}
     void swipedAway(EntryStore.Entry<Intent> entry){
+        if(entry!=null&&PickupCodes.isPickupKey(entry.key)){clearPickup();return;}
         // Native controller owns the dismissal animation. Only expire this generation;
         // keep fingerprints and unread counts, and never cancel the notification.
         if(entry!=null&&Objects.equals(visibleKey,entry.key)&&store.expire(entry.key,entry.generation)){

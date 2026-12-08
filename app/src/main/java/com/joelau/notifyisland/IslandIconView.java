@@ -16,6 +16,10 @@ final class IslandIconView extends View {
         super(context);artwork=IslandIcons.portrait(portrait);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
+    IslandIconView(Context context,Drawable artwork){
+        super(context);this.artwork=artwork;
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
     @Override protected void onDraw(Canvas canvas){
         super.onDraw(canvas);artwork.setBounds(0,0,getWidth(),getHeight());artwork.draw(canvas);
     }

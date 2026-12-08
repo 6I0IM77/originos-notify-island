@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.*;
@@ -26,6 +27,12 @@ final class MessageViews {
     static LinearLayout half(Context context,IntSupplier width,IntSupplier heightSource,boolean left,String pkg,
             String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread,
             java.util.function.IntSupplier hardCap)throws Exception{
+        return half(context,width,heightSource,left,pkg,sender,right,portrait,mode,unread,hardCap,null);
+    }
+    /** Optional line-art glyph replaces the source-app tile for special islands such as pickup codes. */
+    static LinearLayout half(Context context,IntSupplier width,IntSupplier heightSource,boolean left,String pkg,
+            String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread,
+            java.util.function.IntSupplier hardCap,Drawable glyph)throws Exception{
         int height=heightSource.getAsInt();
         int edge=Math.round(height*.30f),gap=Math.round(height*.12f);
         final boolean badge=!left&&unread!=null;
@@ -94,7 +101,8 @@ final class MessageViews {
         // A fixed LayoutParams.width becomes EXACTLY even beyond the parent's cap.
         row.setLayoutParams(new FrameLayout.LayoutParams(-2,-1,Gravity.CENTER));
         if(left){
-            IslandIconView icon=portrait==null?new IslandIconView(context,pkg):new IslandIconView(context,portrait);
+            IslandIconView icon=glyph!=null?new IslandIconView(context,glyph)
+                    :(portrait==null?new IslandIconView(context,pkg):new IslandIconView(context,portrait));
             int size=Math.round(height*.60f);row.addView(icon,new LinearLayout.LayoutParams(size,size));
         }
         if(left&&!mode.iconOnlyLeft()){
@@ -277,9 +285,14 @@ final class MessageViews {
         return (int)Math.ceil(android.text.Layout.getDesiredWidth(value==null?"":value,text.getPaint()))+TEXT_SLACK_PX;
     }
     static LinearLayout header(Context context,String pkg,String sender,Bitmap portrait,int color){
+        return header(context,pkg,sender,portrait,color,null);
+    }
+    static LinearLayout header(Context context,String pkg,String sender,Bitmap portrait,int color,Drawable glyph){
         int size=dp(context,28);
         LinearLayout header=new LinearLayout(context);header.setGravity(Gravity.CENTER_VERTICAL);header.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        View appIcon;try{appIcon=new IslandIconView(context,pkg);}catch(Exception ignored){appIcon=new View(context);}
+        View appIcon;
+        if(glyph!=null)appIcon=new IslandIconView(context,glyph);
+        else try{appIcon=new IslandIconView(context,pkg);}catch(Exception ignored){appIcon=new View(context);}
         // The contact portrait now leads the row and the app glyph closes it: the card's tinted
         // pool sits behind the left corner, so the portrait has to be the first thing the eye meets.
         LinearLayout.LayoutParams iconParams=new LinearLayout.LayoutParams(size,size);

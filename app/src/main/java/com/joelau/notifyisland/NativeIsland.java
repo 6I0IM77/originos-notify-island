@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Typeface;
 import android.graphics.drawable.*;
 import android.os.*;
 import android.text.TextUtils;
@@ -255,7 +256,7 @@ final class NativeIsland {
             // The call pill opens the app on tap and has no detail card; let the native card
             // builder handle a downward drag instead of showing an empty capsule.
             if(id.equals(Wire.PREFIX+CALL_KEY))return chain.proceed();
-            EntryStore.Entry<Intent> e=host.store.get(id.substring(Wire.PREFIX.length()));if(e==null)return null;
+            EntryStore.Entry<Intent> e=host.entryForId(id);if(e==null)return null;
             try{ViewGroup capsule=(ViewGroup)chain.getArg(0);View content=card(e);
                 capsule.getClass().getMethod("setContentView",View.class).invoke(capsule,content);
                 cardCapsule=capsule;openCard=e;cardVisible=false;
@@ -281,7 +282,7 @@ final class NativeIsland {
                     capsule.getClass().getMethod("setContentView",View.class).invoke(capsule,callContent);
                     return null;
                 }
-                EntryStore.Entry<Intent> e=host.store.get(id.substring(Wire.PREFIX.length()));
+                EntryStore.Entry<Intent> e=host.entryForId(id);
                 if(e==null)return null;
                 ViewGroup capsule=(ViewGroup)chain.getArg(0);
                 View content=half(capsule,bean,e,left);
@@ -650,7 +651,7 @@ final class NativeIsland {
             if((kind==1||kind==2)&&ours(bean)){
                 String id=String.valueOf(read(bean,"getId"));
                 callSwiped=(id.equals(Wire.PREFIX+CALL_KEY));
-                if(!callSwiped)entry=host.store.get(id.substring(Wire.PREFIX.length()));
+                if(!callSwiped)entry=host.entryForId(id);
             }
             Object result=chain.proceed();
             if(entry!=null)host.swipedAway(entry);
@@ -687,14 +688,19 @@ final class NativeIsland {
     }
     private View half(ViewGroup capsule,Object bean,EntryStore.Entry<Intent> e,boolean left)throws Exception{
         Object container=parentContainer.get(capsule);
-        android.graphics.Bitmap portrait=usesPortrait()?avatar(e):null;
+        boolean pickup=PickupCodes.isPickupKey(e.key);
+        String courier=pickup?e.payload.getStringExtra("pickup_courier"):null;
+        android.graphics.Bitmap portrait=pickup?null:(usesPortrait()?avatar(e):null);
         if(customBackground){
             android.graphics.Bitmap tintSource=portrait!=null?portrait:avatar(e);
             capsuleColors.put(container,IslandTint.capsule(IslandTint.of(ctx,e.pkg,tintSource)));
         }
-        LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->nativeDimension(capsuleHeight,container),left,e.pkg,sender(e),rightText(e),portrait,displayMode(),
-                host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null,
-                ()->!left&&otherIslandActivity()?officialHalfWidth(capsule,container):0);
+        String leftText=pickup?sender(e):sender(e),right=pickup?e.payload.getStringExtra("pickup_code"):rightText(e);
+        MessageDisplay style=pickup?MessageDisplay.CONTENT:displayMode();
+        LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->nativeDimension(capsuleHeight,container),left,e.pkg,leftText,right,portrait,style,
+                pickup?null:(host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null),
+                ()->!left&&otherIslandActivity()?officialHalfWidth(capsule,container):0,
+                pickup?IslandIcons.pickupDrawable(ctx,courier,e.pkg):null);
         if(left)capsuleIcon=new java.lang.ref.WeakReference<>((IslandIconView)row.getChildAt(0));
         lastCapsule.put(left,new java.lang.ref.WeakReference<>(capsule));
         final boolean isLeft=left;
@@ -724,7 +730,8 @@ final class NativeIsland {
         // Reuse the same island-to-freeform morph as the card pull-down, so a long
         // press on the collapsed pill animates into the small window instead of jumping.
         if(collapsedMotion!=null){collapsedMotion.dispose();collapsedMotion=null;}
-        Drawable rowIcon=null;try{rowIcon=appIcon(e.pkg).loadDrawable(ctx).mutate();}catch(Exception ignored){}
+        Drawable rowIcon=pickup?IslandIcons.pickupDrawable(ctx,e.payload.getStringExtra("pickup_courier"),e.pkg):null;
+        if(!pickup)try{rowIcon=appIcon(e.pkg).loadDrawable(ctx).mutate();}catch(Exception ignored){}
         collapsedMotion=new CardMotion(row,rowIcon,splashBackground(e.pkg),this::hideNativeMaterial);
         collapsedMotion.prepare();
         // The icon-sampled tint belongs to the expanded card only; the collapsed pill keeps the
@@ -798,7 +805,9 @@ final class NativeIsland {
         if(cleanup!=null)endHandoffCleanup(cleanup,"new module content");
         cardCapsule=null;openCard=null;cardVisible=false;
         Object b=builderClass.getDeclaredConstructor().newInstance();
-        Intent p=e.payload;boolean permanent=host.prefs.getBoolean("permanent",false);
+        Intent p=e.payload;boolean pickup=PickupCodes.isPickupKey(e.key);
+        boolean permanent=pickup||host.prefs.getBoolean("permanent",false);
+        String pickupCode=pickup?p.getStringExtra("pickup_code"):null;
         call(b,"buildId",String.class,Wire.PREFIX+e.key);
         if(!originOs5)call(b,"buildNotificationId",String.class,Wire.PREFIX+e.key);
         call(b,"buildBusinessKey",String.class,"BUSINESS_NEW_SUPER_X");
@@ -812,20 +821,21 @@ final class NativeIsland {
         // is ATOM_ISLAND_SINGLE(1). Type 1 is exclusive, so it evicted the native music/nav/call
         // island instead of squeezing it; Super X notification beans use COMBINATION(2).
         call(b,"buildAtomIslandsType",int.class,2);
-        call(b,"buildPriority",int.class,3);
+        call(b,"buildPriority",int.class,pickup?4:3);
         // AtomIslandsComparator ranks the call/message scene group above music and navigation,
         // so a fresh message takes the main slot while the running realtime island folds left.
         call(b,"buildScene",String.class,"MMS");
         call(b,"buildLeftTemplate",int.class,1);
         call(b,"buildRightTemplate",int.class,4);
-        android.graphics.Bitmap portrait=usesPortrait()?avatar(e):null;
-        android.graphics.drawable.Icon icon=portrait==null?appIcon(e.pkg):Icon.createWithBitmap(portrait);
+        android.graphics.Bitmap portrait=pickup?null:(usesPortrait()?avatar(e):null);
+        android.graphics.drawable.Icon icon=pickup?IslandIcons.pickupIcon(ctx,p.getStringExtra("pickup_courier"),e.pkg)
+                :(portrait==null?appIcon(e.pkg):Icon.createWithBitmap(portrait));
         call(b,"buildLeftIcon",Icon.class,icon);
         String title=p.getStringExtra("title");if(title==null||title.isEmpty())title=p.getStringExtra("label");
-        MessageDisplay style=displayMode();
+        MessageDisplay style=pickup?MessageDisplay.CONTENT:displayMode();
         // 右侧显示消息内容时，联系人名字放在左侧；右侧显示名字时左侧只留图标。
-        call(b,"buildLeftContent",CharSequence.class,style.iconOnlyLeft()?"":title);
-        call(b,"buildRightContent",CharSequence.class,rightText(e));
+        call(b,"buildLeftContent",CharSequence.class,pickup?title:(style.iconOnlyLeft()?"":title));
+        call(b,"buildRightContent",CharSequence.class,pickup?pickupCode:rightText(e));
         call(b,"buildIslandClick",int.class,0);
         call(b,"buildClickIslandResp",PendingIntent.class,p.getParcelableExtra("click"));
         call(b,"buildTemplateCard",int.class,6);
@@ -1079,10 +1089,14 @@ final class NativeIsland {
         // soft pools on top. With the custom-background switch off the card stays transparent, so
         // the native island surface shows through unchanged.
         box.setBackground(customBackground?IslandTint.card(tint,dp(32)):null);
-        LinearLayout header=MessageViews.header(ctx,e.pkg,sender(e),portrait,fg);
+        boolean pickup=PickupCodes.isPickupKey(e.key);
+        String courier=pickup?e.payload.getStringExtra("pickup_courier"):null;
+        LinearLayout header=MessageViews.header(ctx,e.pkg,sender(e),portrait,fg,
+                pickup?IslandIcons.pickupDrawable(ctx,courier,e.pkg):null);
         box.addView(header,new LinearLayout.LayoutParams(-1,dp(28)));
         TextView title=(TextView)header.getChildAt(1);
-        TextView body=text(e.payload.getStringExtra("body"),14,0xffc9cbd0);
+        TextView body=text(pickup?e.payload.getStringExtra("pickup_code"):e.payload.getStringExtra("body"),pickup?24:14,0xffc9cbd0);
+        if(pickup){body.setTextColor(Color.WHITE);body.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));body.setTextIsSelectable(true);}
         body.setPadding(0,dp(3),0,dp(3));
         // Wrap the full message across multiple lines instead of clipping it to one line.
         body.setSingleLine(false);
@@ -1104,22 +1118,21 @@ final class NativeIsland {
         };
         messageArea.addView(scroll,new FrameLayout.LayoutParams(-1,-2));
         // Equal breathing room above and below the message body: its gap to the header's
-        // avatar/name and its gap to the "小窗回复" button row must match.
+        // avatar/name and its gap to the drag handle must match.
         LinearLayout.LayoutParams messageParams=new LinearLayout.LayoutParams(-1,-2);
         messageParams.topMargin=dp(10);messageParams.bottomMargin=dp(10);
         box.addView(messageArea,messageParams);
         View.OnClickListener open=v->{v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);host.launch(e,false);};
         title.setOnClickListener(open);body.setOnClickListener(open);box.setOnClickListener(open);
-        LinearLayout buttons=new LinearLayout(ctx);box.addView(buttons);
-        Button reply=cardButton("小窗回复");buttons.addView(reply,new LinearLayout.LayoutParams(0,dp(34),1));
-        // WeChat and several other notification sources expose no RemoteInput.
-        // Their supported reply route is the OEM freeform window, so use the
-        // same verified handoff as the card's downward gesture.
-        reply.setContentDescription("小窗回复");
-        reply.setOnClickListener(v->host.launch(e,true));
+        // Ordinary message cards have no action row: the downward drag on the card is the
+        // only small-window route, so the card ends at the message body.
+        if(pickup){
+            LinearLayout buttons=new LinearLayout(ctx);box.addView(buttons);
+            Button done=cardButton("已取件");buttons.addView(done,new LinearLayout.LayoutParams(0,dp(34),1));done.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);host.clearPickup();});
+            LinearLayout.LayoutParams openParams=new LinearLayout.LayoutParams(0,dp(34),1);openParams.leftMargin=dp(10);
+            Button openApp=cardButton("打开应用");buttons.addView(openApp,openParams);openApp.setOnClickListener(v->host.launch(e,false));
+        }
         header.setOnClickListener(open);
-        LinearLayout.LayoutParams closeParams=new LinearLayout.LayoutParams(0,dp(34),1);closeParams.leftMargin=dp(10);
-        Button close=cardButton("关闭");buttons.addView(close,closeParams);close.setOnClickListener(v->host.close(e));
         // Push the drag handle down: leave a clear gap below the buttons and keep only a
         // small inset under the line, so it reads as a bottom affordance, not a button edge.
         LinearLayout.LayoutParams handleParams=new LinearLayout.LayoutParams(-1,dp(14));

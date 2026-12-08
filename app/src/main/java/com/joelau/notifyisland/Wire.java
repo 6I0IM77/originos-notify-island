@@ -9,6 +9,7 @@ final class Wire {
     static final String EVENT=ID+".EVENT",COMMAND=ID+".COMMAND",PING=ID+".PING";
     static final String ACK=ID+".ACK";
     static final String PEER=ID+".PEER",PEER_REPLY=ID+".PEER_REPLY";
+    static final String PICKUP=ID+".PICKUP";
     /** Sent by the settings app after a preference write so the pill re-renders immediately. */
     static final String RELOAD=ID+".RELOAD";
     static final String PRIVILEGED_SENDER="android.permission.STATUS_BAR_SERVICE";

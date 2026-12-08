@@ -51,8 +51,8 @@ final class SourceBridge {
                         listener=(NotificationListenerService)chain.getThisObject();
                         if(context==null)attach(listener.getApplicationContext());
                         StatusBarNotification s=(StatusBarNotification)chain.getArg(0);
-                        if(s!=null&&(!posted||eligible(s)))collector.execute(()->{
-                            try{if(posted)post(s);else removed(s.getKey());}
+                        if(s!=null)collector.execute(()->{
+                            try{if(posted){pickup(s);post(s);}else removed(s.getKey());}
                             catch(Throwable t){module.error("Collect notification",t);}
                         });
                     }catch(Throwable t){module.error("Notification bridge",t);}
@@ -65,6 +65,57 @@ final class SourceBridge {
         try{HeadsUpFilter.install(module,cl,this::suppressHeadsUp);}
         catch(Throwable t){module.error("Heads-up filtering unavailable; retaining banners",t);}
         module.info("Notification callbacks installed: "+count);
+    }
+    /** Reads every posted notification, even outside the message scope, for pickup codes. */
+    private void pickup(StatusBarNotification s){
+        if(!prefs.getBoolean("enabled",true)||!prefs.getBoolean("pickup_code",true))return;
+        Notification n=s.getNotification();if(n==null)return;
+        Bundle x=n.extras==null?Bundle.EMPTY:n.extras;
+        String title=stripAggregate(bounded(x.getCharSequence(Notification.EXTRA_TITLE),160));
+        String body=bounded(x.getCharSequence(Notification.EXTRA_BIG_TEXT,x.getCharSequence(Notification.EXTRA_TEXT)),4000);
+        StringBuilder alt=new StringBuilder();
+        for(CharSequence candidate:new CharSequence[]{x.getCharSequence(Notification.EXTRA_SUB_TEXT),
+                x.getCharSequence(Notification.EXTRA_INFO_TEXT),x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)})
+            if(candidate!=null&&candidate.length()>0)alt.append(candidate).append('\u0001');
+        CharSequence[] lines=x.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+        if(lines!=null)for(CharSequence line:lines)if(line!=null&&line.length()>0)alt.append(line).append('\u0001');
+        appendMessageText(x,alt,Notification.EXTRA_MESSAGES);
+        appendMessageText(x,alt,Notification.EXTRA_HISTORIC_MESSAGES);
+        PickupCodes.Match match=PickupCodes.parse(title,body,alt.toString(),s.getPackageName());
+        if(match==null)return;
+        String label=s.getPackageName();
+        try{label=String.valueOf(context.getPackageManager().getApplicationLabel(context.getPackageManager().getApplicationInfo(s.getPackageName(),0)));}catch(Exception ignored){}
+        Intent out=new Intent(Wire.PICKUP).setPackage(Wire.PLUGIN)
+                .putExtra("token",prefs.getString("bridge_token",""))
+                .putExtra("op",match.cleared?"pickup_remove":"pickup")
+                .putExtra("pickup_code",match.code)
+                .putExtra("pickup_station",match.station)
+                .putExtra("pickup_courier",match.courier)
+                .putExtra("package",s.getPackageName())
+                .putExtra("label",label)
+                .putExtra("pickup_time",s.getPostTime())
+                .putExtra("key",PickupCodes.KEY_PREFIX+match.code);
+        if(match.station!=null)out.putExtra("title","取件码 "+match.code).putExtra("body",match.station);
+        else out.putExtra("title","取件码 "+match.code).putExtra("body",match.code);
+        try{if(n.contentIntent!=null)out.putExtra("click",n.contentIntent);}catch(RuntimeException ignored){}
+        context.sendBroadcast(out);
+        module.info("Pickup candidate "+match.code+" station="+match.station+" cleared="+match.cleared+" courier="+match.courier+" pkg="+s.getPackageName());
+    }
+
+
+    /** QQ, WeChat and other MessagingStyle notifications keep the real message text in EXTRA_MESSAGES,
+     *  while EXTRA_TEXT often only says "2条新消息". Read both current and historic message bundles. */
+    private void appendMessageText(Bundle x,StringBuilder alt,String key){
+        android.os.Parcelable[] raw=x.getParcelableArray(key);
+        if(raw==null)return;
+        for(android.os.Parcelable item:raw){
+            if(!(item instanceof Bundle))continue;
+            Bundle message=(Bundle)item;
+            CharSequence text=message.getCharSequence("text");
+            if(text!=null&&text.length()>0)alt.append(text).append('\u0001');
+            CharSequence sender=message.getCharSequence("sender");
+            if(sender!=null&&sender.length()>0)alt.append(sender).append('\u0001');
+        }
     }
     private boolean suppressHeadsUp(StatusBarNotification s){
         if(!eligible(s)||hostReadyAt<=0||SystemClock.elapsedRealtime()-hostReadyAt>=25000)return false;

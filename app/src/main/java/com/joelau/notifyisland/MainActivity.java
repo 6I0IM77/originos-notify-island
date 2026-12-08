@@ -62,6 +62,7 @@ public final class MainActivity extends Activity implements App.Listener {
                     .putBoolean("call_island_all",prefs.getBoolean("call_island_all",true))
                     .putInt("call_settle_ms",prefs.getInt("call_settle_ms",300))
                     .putBoolean("custom_bg",prefs.getBoolean("custom_bg",false))
+                    .putBoolean("pickup_code",prefs.getBoolean("pickup_code",true))
                     .putInt("show_seconds",prefs.getInt("show_seconds",8)).putStringSet("scope_packages",new HashSet<>(prefs.getStringSet("scope_packages",Wire.DEFAULTS)))
                     .putString("bridge_token",UUID.randomUUID().toString()).putBoolean("initialized",true).apply();
             }
@@ -82,8 +83,12 @@ public final class MainActivity extends Activity implements App.Listener {
 
         LinearLayout heading=row();heading.setPadding(dp(2),0,dp(2),dp(20));LinearLayout titles=column();heading.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
         titles.addView(text("通知上岛",29,foreground,true));TextView subtitle=text("重要消息，一眼即达",13,secondary,false);subtitle.setPadding(0,dp(6),0,0);titles.addView(subtitle);
-        FrameLayout logo=new FrameLayout(this);logo.setBackground(shape(tint,18,0));ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.ic_launcher);mark.setClipToOutline(true);mark.setBackground(shape(tint,12,0));
-        logo.addView(mark,new FrameLayout.LayoutParams(dp(36),dp(36),Gravity.CENTER));heading.addView(logo,new LinearLayout.LayoutParams(dp(56),dp(56)));content.addView(heading);
+        LinearLayout updateShortcut=column();updateShortcut.setGravity(Gravity.CENTER);updateShortcut.setPadding(0,0,0,0);updateShortcut.setBackground(ripple(Color.TRANSPARENT,18));
+        ImageView updateIcon=new ImageView(this);updateIcon.setImageResource(R.drawable.ic_update);updateIcon.setColorFilter(accent);updateIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        updateShortcut.addView(updateIcon,new LinearLayout.LayoutParams(dp(30),dp(30)));
+        TextView updateLabel=text("检测更新",10,accent,true);updateLabel.setGravity(Gravity.CENTER);updateLabel.setPadding(0,dp(2),0,0);updateShortcut.addView(updateLabel);
+        updateShortcut.setContentDescription("检测更新");updateShortcut.setOnClickListener(v->startActivity(new Intent(this,UpdateActivity.class)));
+        heading.addView(updateShortcut,new LinearLayout.LayoutParams(dp(76),dp(62)));content.addView(heading);
 
         LinearLayout enable=panel();enable.setBackground(shape(tint,24,0));LinearLayout enableRow=row();enableRow.setPadding(dp(18),dp(20),dp(18),dp(20));LinearLayout enableText=column();
         enabledTitle=text("",18,foreground,true);enableText.addView(enabledTitle);TextView enableNote=text("让选中应用的消息显示在原子岛",12,secondary,false);enableNote.setPadding(0,dp(6),dp(12),0);enableText.addView(enableNote);
@@ -114,7 +119,7 @@ public final class MainActivity extends Activity implements App.Listener {
                 i->{rightIndex=i;applyDisplay(leftIndex==0?MessageDisplay.LEFT_AVATAR:MessageDisplay.LEFT_ICON,i==0?MessageDisplay.RIGHT_NAME:MessageDisplay.RIGHT_CONTENT);});
         divider(display,64);
         addSwitch(display,"count","show_count","未读数量","在消息岛右侧显示消息数量",true);divider(display,64);
-        addSwitch(display,"wide","wide","扩展显示","使用固定的扩展胶囊尺寸，关闭后按内容自动适应；超出可用宽度的文字滚动显示",false);
+        addSwitch(display,"wide","wide","固定原子岛长度","使用固定的胶囊尺寸，关闭后按内容自动适应；超出可用宽度的文字滚动显示",false);
 
         section("消息岛 · 外观","原子岛的背景由谁绘制");
         LinearLayout backgroundPanel=panel();
@@ -135,6 +140,10 @@ public final class MainActivity extends Activity implements App.Listener {
         delayLabel.setText(getString(R.string.millis_value,delay.getProgress()*50));
         LinearLayout delayEnds=row();delayEnds.addView(text("0 毫秒",11,secondary,false),new LinearLayout.LayoutParams(0,-2,1));delayEnds.addView(text("800 毫秒",11,secondary,false));delayBlock.addView(delayEnds);
         delay.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int n,boolean user){delayLabel.setText(getString(R.string.millis_value,n*50));}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){prefs.edit().putInt("call_settle_ms",s.getProgress()*50).apply();reload();}});
+
+        section("取件码岛","自动识别购物、快递通知和短信里的取件码");
+        LinearLayout pickupPanel=panel();
+        addSwitch(pickupPanel,"express","pickup_code","自动识别取件码","识别到取件码后常驻原子岛；点开卡片可复制或标记已取件，48 小时后自动消失",true);
 
         section("停留与消失","消息岛出现之后怎么收起");
         LinearLayout duration=panel();
@@ -338,7 +347,16 @@ public final class MainActivity extends Activity implements App.Listener {
     private TextView text(String value,int size,int color,boolean bold){TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setTextColor(color);v.setIncludeFontPadding(false);if(bold)v.setTypeface(null,Typeface.BOLD);return v;}
     private GradientDrawable shape(int color,int radius,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
     private Drawable ripple(int color,int radius){return new RippleDrawable(ColorStateList.valueOf(dark?0x20ffffff:0x125267c9),shape(color,radius,0),shape(Color.WHITE,radius,0));}
-    private View glyphView(String name,int color,int size){ImageView view=new ImageView(this);view.setImageDrawable(new UiGlyph(name,color,dp(size)));view.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return view;}
+    private View glyphView(String name,int color,int size){
+        ImageView view=new ImageView(this);
+        if("express".equals(name)){
+            view.setImageDrawable(IslandIcons.pickupBoxDrawable(this));
+            view.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        }else view.setImageDrawable(new UiGlyph(name,color,dp(size)));
+        view.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return view;
+    }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
 
     /** Small line icons drawn locally; no downloaded icon font or UI dependency. */
@@ -355,6 +373,7 @@ public final class MainActivity extends Activity implements App.Listener {
                 case "wide"->{canvas.drawRoundRect(2,6,22,18,4,4,paint);canvas.drawLine(7,12,17,12,paint);p.moveTo(9,10);p.lineTo(7,12);p.lineTo(9,14);p.moveTo(15,10);p.lineTo(17,12);p.lineTo(15,14);canvas.drawPath(p,paint);}
                 case "palette"->{canvas.drawCircle(12,12,9,paint);canvas.drawCircle(8,9,1.5f,paint);canvas.drawCircle(13,7,1.5f,paint);canvas.drawCircle(17,11,1.5f,paint);canvas.drawCircle(16,16,1.5f,paint);p.moveTo(9,16);p.lineTo(12,19);canvas.drawPath(p,paint);}
                 case "pin"->{p.moveTo(8,3);p.lineTo(16,3);p.lineTo(15,10);p.lineTo(18,14);p.lineTo(6,14);p.lineTo(9,10);p.close();p.moveTo(12,14);p.lineTo(12,22);canvas.drawPath(p,paint);}
+                case "box"->{canvas.drawRect(3.7f,10.1f,15.9f,20.5f,paint);p.moveTo(3.7f,10.1f);p.lineTo(7.7f,6.6f);p.lineTo(19.9f,6.6f);p.lineTo(15.9f,10.1f);p.close();canvas.drawPath(p,paint);p.reset();p.moveTo(15.9f,10.1f);p.lineTo(19.9f,6.6f);p.lineTo(19.9f,17f);p.lineTo(15.9f,20.5f);p.close();canvas.drawPath(p,paint);p.reset();p.moveTo(11.8f,6.6f);p.lineTo(9.8f,10.1f);p.lineTo(9.8f,20.5f);canvas.drawPath(p,paint);canvas.drawRoundRect(12.1f,14.4f,15.3f,17.3f,0.6f,0.6f,paint);}
                 case "call"->{p.moveTo(6,3);p.lineTo(10,3);p.lineTo(11,8);p.lineTo(8,9);p.quadTo(9,15,15,16);p.lineTo(16,13);p.lineTo(21,14);p.lineTo(21,18);p.quadTo(21,21,18,21);p.quadTo(7,20,3,9);p.quadTo(2,5,6,3);canvas.drawPath(p,paint);}
                 case "chevron"->{p.moveTo(9,5);p.lineTo(15,12);p.lineTo(9,19);canvas.drawPath(p,paint);}
                 case "shield"->{p.moveTo(12,2);p.lineTo(20,5);p.lineTo(19,14);p.quadTo(17,19,12,22);p.quadTo(7,19,5,14);p.lineTo(4,5);p.close();canvas.drawPath(p,paint);p.reset();p.moveTo(8,12);p.lineTo(11,15);p.lineTo(16,9);canvas.drawPath(p,paint);}
