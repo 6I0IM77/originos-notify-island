@@ -32,7 +32,7 @@ public class UpdateActivity extends Activity {
     private static final String REPO="https://github.com/6I0IM77/originos-notify-island";
     private static final String API="https://api.github.com/repos/6I0IM77/originos-notify-island/releases/latest";
     private boolean dark;
-    private int background,surface,foreground,secondary,accent,tint,border;
+    private int background,surface,foreground,secondary,accent,tint,border,iconTint;
     private TextView updateButton,result;
     private String latestUrl=REPO;
 
@@ -41,7 +41,7 @@ public class UpdateActivity extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         dark=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
         background=dark?0xff101216:0xfff5f6fa;surface=dark?0xff1c2027:0xffffffff;foreground=dark?0xfff2f4f8:0xff1d2433;
-        secondary=dark?0xffa0a9b9:0xff697386;accent=dark?0xffa9baff:0xff5267c9;tint=dark?0xff293249:0xffedf1ff;border=dark?0xff2b313b:0xffedf0f5;
+        secondary=dark?0xffa0a9b9:0xff697386;accent=MonetColors.accent(this,dark);tint=MonetColors.container(this,dark);border=dark?0xff2b313b:0xffedf0f5;iconTint=accent;
         build();
     }
 
@@ -52,11 +52,11 @@ public class UpdateActivity extends Activity {
         WindowInsetsController controller=getWindow().getInsetsController();if(controller!=null)controller.setSystemBarsAppearance(dark?0:WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
 
         LinearLayout top=row();
-        TextView back=text("‹",30,accent,true);back.setGravity(Gravity.CENTER);back.setContentDescription("返回");back.setBackground(ripple(Color.TRANSPARENT,20));back.setOnClickListener(v->finish());top.addView(back,new LinearLayout.LayoutParams(dp(42),dp(42)));
+        TextView back=text("‹",30,iconTint,true);back.setGravity(Gravity.CENTER);back.setContentDescription("返回");back.setBackground(ripple(Color.TRANSPARENT,20));back.setOnClickListener(v->finish());top.addView(back,new LinearLayout.LayoutParams(dp(42),dp(42)));
         LinearLayout topText=column();topText.setPadding(dp(8),0,0,0);top.addView(topText,new LinearLayout.LayoutParams(0,-2,1));
         topText.addView(text("检测更新",26,foreground,true));
         TextView note=text("查看当前版本与 GitHub 最新发布",12,secondary,false);note.setPadding(0,dp(5),0,0);topText.addView(note);
-        ImageView topIcon=new ImageView(this);topIcon.setImageResource(R.drawable.ic_update);topIcon.setColorFilter(accent);topIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);top.addView(topIcon,new LinearLayout.LayoutParams(dp(30),dp(30)));
+        ImageView topIcon=new ImageView(this);topIcon.setImageResource(R.drawable.ic_update);topIcon.setColorFilter(iconTint);topIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);top.addView(topIcon,new LinearLayout.LayoutParams(dp(30),dp(30)));
         body.addView(top,new LinearLayout.LayoutParams(-1,-2));
         space(body,20);
 

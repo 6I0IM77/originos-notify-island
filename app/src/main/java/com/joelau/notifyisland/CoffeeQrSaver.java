@@ -15,7 +15,7 @@ final class CoffeeQrSaver {
         ContentValues values=new ContentValues();
         values.put(MediaStore.Images.Media.DISPLAY_NAME,title+"-"+System.currentTimeMillis()+".png");
         values.put(MediaStore.Images.Media.MIME_TYPE,"image/png");
-        values.put(MediaStore.Images.Media.RELATIVE_PATH,Environment.DIRECTORY_PICTURES+"/通知上岛");
+        values.put(MediaStore.Images.Media.RELATIVE_PATH,Environment.DIRECTORY_PICTURES+"/原子岛通知");
         values.put(MediaStore.Images.Media.IS_PENDING,1);
         Uri uri=resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);
         if(uri==null)throw new IOException("Cannot create album image");

@@ -94,9 +94,10 @@ final class SourceBridge {
                 .putExtra("package",s.getPackageName())
                 .putExtra("label",label)
                 .putExtra("pickup_time",s.getPostTime())
-                .putExtra("key",PickupCodes.KEY_PREFIX+match.code);
-        if(match.station!=null)out.putExtra("title","取件码 "+match.code).putExtra("body",match.station);
-        else out.putExtra("title","取件码 "+match.code).putExtra("body",match.code);
+                .putExtra("key",PickupCodes.keyFor(match.code,match.station));
+        String codeLabel=PickupCodes.WAITING.equals(match.code)?"待取件":"取件码 "+match.code;
+        if(match.station!=null)out.putExtra("title",codeLabel).putExtra("body",match.station);
+        else out.putExtra("title",codeLabel).putExtra("body",match.code);
         try{if(n.contentIntent!=null)out.putExtra("click",n.contentIntent);}catch(RuntimeException ignored){}
         context.sendBroadcast(out);
         module.info("Pickup candidate "+match.code+" station="+match.station+" cleared="+match.cleared+" courier="+match.courier+" pkg="+s.getPackageName());

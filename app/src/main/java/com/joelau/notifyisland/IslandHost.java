@@ -102,10 +102,11 @@ final class IslandHost {
         String pkg=i.getStringExtra("package");
         if(pkg==null||pkg.isBlank())return;
         PendingIntent click=i.getParcelableExtra("click");
-        String key=PickupCodes.KEY_PREFIX+code;
+        String key=PickupCodes.keyFor(code,station);
         if(pickupKey!=null&&!pickupKey.equals(key)){try{nativeIsland.remove(pickupKey);}catch(Throwable t){module.error("Remove old pickup",t);}}
         Intent payload=new Intent();
-        payload.putExtra("title",station==null||station.isBlank()?"取件码":station);
+        payload.putExtra("title",station==null||station.isBlank()
+                ?(PickupCodes.WAITING.equals(code)?"待取件":"取件码"):station);
         payload.putExtra("body",code);
         payload.putExtra("pickup_code",code);
         payload.putExtra("pickup_station",station);
@@ -127,6 +128,7 @@ final class IslandHost {
         long delay=Math.max(1000L,pickupExpireAt-System.currentTimeMillis());
         main.postDelayed(()->{if(code==pickupSeq&&pickupExpireAt>0&&System.currentTimeMillis()>=pickupExpireAt)clearPickup();},delay);
     }
+    boolean hasPickup(){return pickupEntry!=null&&pickupKey!=null;}
     void clearPickup(){
         if(pickupKey!=null){try{nativeIsland.remove(pickupKey);}catch(Throwable t){module.error("Remove pickup",t);}}
         pickupKey=null;pickupEntry=null;pickupExpireAt=0;pickupClick=null;pickupSeq++;
@@ -160,8 +162,9 @@ final class IslandHost {
                 if(launch!=null){launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);click=PendingIntent.getActivity(context,0,launch,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
             }catch(Throwable ignored){}
             payload.putExtra("click",click);
-            pickupEntry=new EntryStore.Entry<>(PickupCodes.KEY_PREFIX+code,pkg,"pickup:"+code,code,0,payload,++pickupSeq,SystemClock.elapsedRealtime(),false);
-            pickupKey=PickupCodes.KEY_PREFIX+code;pickupExpireAt=expire;pickupClick=click;
+            String key=PickupCodes.keyFor(code,station);
+            pickupEntry=new EntryStore.Entry<>(key,pkg,"pickup:"+code,code,0,payload,++pickupSeq,SystemClock.elapsedRealtime(),false);
+            pickupKey=key;pickupExpireAt=expire;pickupClick=click;
             nativeIsland.show(pickupEntry,0);
             schedulePickup();
             module.info("Pickup island restored code="+code);
@@ -205,18 +208,25 @@ final class IslandHost {
         if(visibleKey!=null&&!visibleKey.equals(e.key))nativeIsland.remove(visibleKey);
         nativeIsland.show(e,store.unread(e.pkg));visibleKey=e.key;schedule(e);
     }
+    /** Pickup stays pinned; an ordinary message yields to it and keeps its normal timeout. */
+    private boolean keepPermanent(EntryStore.Entry<Intent> e){
+        if(!prefs.getBoolean("permanent",false))return false;
+        return !hasPickup()||PickupCodes.isPickupKey(e.key);
+    }
     private void schedule(EntryStore.Entry<Intent> e){
         long alarm=++alarmVersion;
-        if(prefs.getBoolean("permanent",false))return;
+        // While a pickup is pinned, ordinary messages keep their normal timeout even if the
+        // global "messages stay" switch is on: the pickup must return to the main slot.
+        if(keepPermanent(e))return;
         long delay=Math.max(0,e.receivedAt+Math.max(3,Math.min(30,prefs.getInt("show_seconds",8)))*1000L-SystemClock.elapsedRealtime());
         main.postDelayed(()->{
-            if(alarm==alarmVersion&&!prefs.getBoolean("permanent",false)&&store.expire(e.key,e.generation))hide();
+            if(alarm==alarmVersion&&!keepPermanent(e)&&store.expire(e.key,e.generation))hide();
         },delay);
     }
     void hold(EntryStore.Entry<Intent> e){
         long alarm=++alarmVersion;
-        if(prefs.getBoolean("permanent",false))return;
-        main.postDelayed(()->{if(alarm==alarmVersion&&store.expire(e.key,e.generation))hide();},120000L);
+        if(keepPermanent(e))return;
+        main.postDelayed(()->{if(alarm==alarmVersion&&!keepPermanent(e)&&store.expire(e.key,e.generation))hide();},120000L);
     }
     /**
      * Re-arm the ordinary auto-hide with a fresh full window. Used when the expanded card folds
@@ -226,10 +236,10 @@ final class IslandHost {
     void rearm(EntryStore.Entry<Intent> e){
         if(e!=null&&PickupCodes.isPickupKey(e.key))return;
         long alarm=++alarmVersion;
-        if(prefs.getBoolean("permanent",false))return;
+        if(keepPermanent(e))return;
         long delay=Math.max(3,Math.min(30,prefs.getInt("show_seconds",8)))*1000L;
         main.postDelayed(()->{
-            if(alarm==alarmVersion&&!prefs.getBoolean("permanent",false)&&store.expire(e.key,e.generation))hide();
+            if(alarm==alarmVersion&&!keepPermanent(e)&&store.expire(e.key,e.generation))hide();
         },delay);
     }
     private void settingsChanged(){
@@ -243,8 +253,17 @@ final class IslandHost {
     }
     void hide(){
         ++alarmVersion;
-        if(nativeIsland!=null){nativeIsland.resetCardMotion();nativeIsland.clearCapsuleBackgrounds();}
+        if(nativeIsland!=null){
+            try{nativeIsland.resetCardMotion();}catch(Throwable t){module.error("Reset card motion",t);}
+            try{nativeIsland.clearCapsuleBackgrounds();}catch(Throwable t){module.error("Clear capsule",t);}
+        }
+        boolean removedMessage=visibleKey!=null;
         if(visibleKey!=null){try{nativeIsland.remove(visibleKey);}catch(Throwable t){module.error("Remove island",t);}visibleKey=null;}
+        if(removedMessage&&pickupEntry!=null&&pickupKey!=null){
+            // The message was the main island while the pinned pickup sat on the left.
+            // Re-assert the pickup so it returns to the main slot instead of staying hidden.
+            try{nativeIsland.show(pickupEntry,0);}catch(Throwable t){module.error("Restore pickup",t);}
+        }
     }
     /**
      * A tap on the call pill should land on the app's live call page, including when the call
@@ -363,7 +382,9 @@ final class IslandHost {
         // keep fingerprints and unread counts, and never cancel the notification.
         if(entry!=null&&Objects.equals(visibleKey,entry.key)&&store.expire(entry.key,entry.generation)){
             ++alarmVersion;visibleKey=null;
-            
+            if(pickupEntry!=null&&pickupKey!=null){
+                try{nativeIsland.show(pickupEntry,0);}catch(Throwable t){module.error("Restore pickup after swipe",t);}
+            }
             module.info("Island dismissed by native swipe");
         }
     }

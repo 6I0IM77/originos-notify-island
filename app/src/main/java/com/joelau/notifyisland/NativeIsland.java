@@ -806,7 +806,11 @@ final class NativeIsland {
         cardCapsule=null;openCard=null;cardVisible=false;
         Object b=builderClass.getDeclaredConstructor().newInstance();
         Intent p=e.payload;boolean pickup=PickupCodes.isPickupKey(e.key);
-        boolean permanent=pickup||host.prefs.getBoolean("permanent",false);
+        // The pinned pickup must yield the main slot whenever an ordinary message is present.
+        // If "messages stay" is enabled, it still applies to ordinary messages on their own;
+        // while a pickup is pinned, the message is deliberately transient so it can hand the
+        // main slot back to the pickup after its normal timeout.
+        boolean permanent=pickup||(host.prefs.getBoolean("permanent",false)&&!host.hasPickup());
         String pickupCode=pickup?p.getStringExtra("pickup_code"):null;
         call(b,"buildId",String.class,Wire.PREFIX+e.key);
         if(!originOs5)call(b,"buildNotificationId",String.class,Wire.PREFIX+e.key);
@@ -821,7 +825,9 @@ final class NativeIsland {
         // is ATOM_ISLAND_SINGLE(1). Type 1 is exclusive, so it evicted the native music/nav/call
         // island instead of squeezing it; Super X notification beans use COMBINATION(2).
         call(b,"buildAtomIslandsType",int.class,2);
-        call(b,"buildPriority",int.class,pickup?4:3);
+        // A normal message must take the main slot so its timeout and swipe work normally;
+        // the pinned pickup only needs the left side, then returns to main when the message ends.
+        call(b,"buildPriority",int.class,pickup?3:2);
         // AtomIslandsComparator ranks the call/message scene group above music and navigation,
         // so a fresh message takes the main slot while the running realtime island folds left.
         call(b,"buildScene",String.class,"MMS");
@@ -841,6 +847,9 @@ final class NativeIsland {
         call(b,"buildTemplateCard",int.class,6);
         call(b,"buildTimeout",long.class,permanent?Long.MAX_VALUE:System.currentTimeMillis()+Math.max(3,Math.min(30,host.prefs.getInt("show_seconds",8)))*1000L);
         // OS5 schedules expiry from timeout alone; Long.MAX_VALUE is used above.
+        // The pinned pickup must stay alive as the left shortcut while a message is on the
+        // main slot, so it keeps the controller's permanent flag. The ordinary message
+        // sharing that screen is non-permanent and expires normally.
         if(!originOs5)call(b,"buildPermanent",boolean.class,permanent);
         call(b,"buildShowTime",int.class,permanent?Integer.MAX_VALUE:Math.max(3,Math.min(30,host.prefs.getInt("show_seconds",8))));
         call(b,"buildSupportKeyguardShowing",boolean.class,false);

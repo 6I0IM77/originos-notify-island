@@ -99,6 +99,7 @@ final class IslandIcons {
             case "jt" -> R.drawable.ic_courier_jt;
             case "deppon" -> R.drawable.ic_courier_deppon;
             case "ems" -> R.drawable.ic_courier_ems;
+            case "chinapost" -> R.drawable.ic_courier_chinapost;
             case "tuxi" -> R.drawable.ic_courier_tuxi;
             default -> 0;
         };
