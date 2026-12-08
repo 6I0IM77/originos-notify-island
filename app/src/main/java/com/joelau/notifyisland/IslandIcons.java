@@ -140,6 +140,15 @@ final class IslandIcons {
         }catch(Exception ignored){}
         if(source==null)try{source=BitmapFactory.decodeResource(context.getResources(),resource);}catch(Exception ignored){}
         if(source==null)return officialBoxBitmap(context,true);
+        // 申通官方图标带一圈白色外框，直接裁圆会在白框内侧留下直角色块；
+        // 先去掉约 4% 的外框，再按原生比例裁圆角，和其余品牌保持同一种圆角方块。
+        if(resource==R.drawable.ic_courier_sto){
+            int inset=Math.round(Math.min(source.getWidth(),source.getHeight())*.04f);
+            if(inset>0&&source.getWidth()-inset*2>0&&source.getHeight()-inset*2>0){
+                Bitmap cropped=Bitmap.createBitmap(source,inset,inset,source.getWidth()-inset*2,source.getHeight()-inset*2);
+                source.recycle();source=cropped;
+            }
+        }
         Bitmap bitmap=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
         bitmap.setDensity(context.getResources().getDisplayMetrics().densityDpi);
         Canvas canvas=new Canvas(bitmap);
@@ -152,7 +161,7 @@ final class IslandIcons {
         matrix.postTranslate((size-width)/2f,(size-height)/2f);
         shader.setLocalMatrix(matrix);
         paint.setShader(shader);
-        float radius=size*roundRatio;
+        float radius=size*Math.min(.5f,Math.max(roundRatio,.34f));
         canvas.drawRoundRect(0,0,size,size,radius,radius,paint);
         source.recycle();
         lastNormalized=true;

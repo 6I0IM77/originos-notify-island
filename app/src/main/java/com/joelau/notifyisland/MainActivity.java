@@ -81,14 +81,14 @@ public final class MainActivity extends Activity implements App.Listener {
         WindowInsetsController controller=getWindow().getInsetsController();
         if(controller!=null)controller.setSystemBarsAppearance(dark?0:WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
 
-        LinearLayout heading=row();heading.setPadding(dp(2),0,dp(2),dp(20));LinearLayout titles=column();heading.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout heading=row();heading.setGravity(Gravity.CENTER_VERTICAL);heading.setPadding(dp(2),0,dp(2),dp(20));LinearLayout titles=column();heading.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
         titles.addView(text("通知上岛",29,foreground,true));TextView subtitle=text("重要消息，一眼即达",13,secondary,false);subtitle.setPadding(0,dp(6),0,0);titles.addView(subtitle);
         LinearLayout updateShortcut=column();updateShortcut.setGravity(Gravity.CENTER);updateShortcut.setPadding(0,0,0,0);updateShortcut.setBackground(ripple(Color.TRANSPARENT,18));
         ImageView updateIcon=new ImageView(this);updateIcon.setImageResource(R.drawable.ic_update);updateIcon.setColorFilter(accent);updateIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        updateShortcut.addView(updateIcon,new LinearLayout.LayoutParams(dp(30),dp(30)));
-        TextView updateLabel=text("检测更新",10,accent,true);updateLabel.setGravity(Gravity.CENTER);updateLabel.setPadding(0,dp(2),0,0);updateShortcut.addView(updateLabel);
+        updateShortcut.addView(updateIcon,new LinearLayout.LayoutParams(dp(33),dp(33)));
+        TextView updateLabel=text("检测更新",11,accent,true);updateLabel.setGravity(Gravity.CENTER);updateLabel.setPadding(0,dp(3),0,0);updateShortcut.addView(updateLabel);
         updateShortcut.setContentDescription("检测更新");updateShortcut.setOnClickListener(v->startActivity(new Intent(this,UpdateActivity.class)));
-        heading.addView(updateShortcut,new LinearLayout.LayoutParams(dp(76),dp(62)));content.addView(heading);
+        heading.addView(updateShortcut,new LinearLayout.LayoutParams(dp(82),dp(70)));content.addView(heading);
 
         LinearLayout enable=panel();enable.setBackground(shape(tint,24,0));LinearLayout enableRow=row();enableRow.setPadding(dp(18),dp(20),dp(18),dp(20));LinearLayout enableText=column();
         enabledTitle=text("",18,foreground,true);enableText.addView(enabledTitle);TextView enableNote=text("让选中应用的消息显示在原子岛",12,secondary,false);enableNote.setPadding(0,dp(6),dp(12),0);enableText.addView(enableNote);
