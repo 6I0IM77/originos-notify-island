@@ -4,4 +4,7 @@
     <string name="millis_value">%1$d 毫秒</string>
     <string name="selected_apps">已选择 %1$d 个应用</string>
     <string name="app_search_results">当前列表 %1$d 项</string>
+    <string name="charge_card_hours">%1$d 小时 %2$d 分钟</string>
+    <string name="charge_card_minutes">%1$d 分钟</string>
+    <string name="charge_card_target">目标 %1$s</string>
 </resources>

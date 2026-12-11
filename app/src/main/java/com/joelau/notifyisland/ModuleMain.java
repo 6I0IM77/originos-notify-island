@@ -7,6 +7,8 @@ import java.lang.reflect.Method;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import io.github.libxposed.api.XposedModule;
+import com.joelau.notifyisland.charging.ChargingBridge;
+import com.joelau.notifyisland.charging.ChargingPlugin;
 
 public final class ModuleMain extends XposedModule {
     static final String TAG="NotifyIsland";
@@ -26,12 +28,18 @@ public final class ModuleMain extends XposedModule {
                     try{source.attach((Context)chain.getThisObject());}catch(Throwable t){error("Source startup",t);}
                     return result;
                 });
+                new ChargingBridge(this,prefs,p.getClassLoader()).install();
             } else {
                 IslandHost host=new IslandHost(this,prefs,p.getClassLoader());
+                ChargingPlugin charging=new ChargingPlugin(this,prefs,p.getClassLoader());
+                charging.install();
                 Class<?> service=Class.forName("com.vivo.island.IslandService",false,p.getClassLoader());
                 hook(service.getDeclaredMethod("onCreate")).intercept(chain->{
                     Object result=chain.proceed();
-                    try{host.attach((Service)chain.getThisObject());}catch(Throwable t){error("Island startup",t);}
+                    try{
+                        host.attach((Service)chain.getThisObject());
+                        charging.attach((Service)chain.getThisObject());
+                    }catch(Throwable t){error("Island startup",t);}
                     return result;
                 });
             }
@@ -41,5 +49,6 @@ public final class ModuleMain extends XposedModule {
     // debugging blind. Write straight to logcat so a phone-side capture shows the call state.
     void info(String s){Log.i(TAG,s);}
     void error(String s,Throwable t){Log.e(TAG,s,t);}
+    public static void logCharging(String s){Log.i(TAG,"[charging] "+s);}
 }
 

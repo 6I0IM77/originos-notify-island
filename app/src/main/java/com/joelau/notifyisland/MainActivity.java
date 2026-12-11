@@ -146,6 +146,10 @@ public final class MainActivity extends Activity implements App.Listener {
         LinearLayout pickupPanel=panel();
         addSwitch(pickupPanel,"express","pickup_code","自动识别取件码","识别到取件码后常驻原子岛；点开卡片可复制或标记已取件，48 小时后自动消失",true);
 
+        section("充电岛","充电时常驻原子岛，点开可查看电量详情");
+        LinearLayout chargePanel=panel();
+        addSwitch(chargePanel,"bolt","charging_island_pinned","充电常驻","充电时在原子岛紧凑胶囊显示电量与快充状态，点击展开充电卡片；关闭后不介入系统充电岛",false);
+
         section("停留与消失","消息岛出现之后怎么收起");
         LinearLayout duration=panel();
         addSwitch(duration,"pin","permanent","消息常驻","保留至点击、关闭或原通知移除",false);divider(duration,18);
@@ -380,6 +384,7 @@ public final class MainActivity extends Activity implements App.Listener {
                 case "chevron"->{p.moveTo(9,5);p.lineTo(15,12);p.lineTo(9,19);canvas.drawPath(p,paint);}
                 case "shield"->{p.moveTo(12,2);p.lineTo(20,5);p.lineTo(19,14);p.quadTo(17,19,12,22);p.quadTo(7,19,5,14);p.lineTo(4,5);p.close();canvas.drawPath(p,paint);p.reset();p.moveTo(8,12);p.lineTo(11,15);p.lineTo(16,9);canvas.drawPath(p,paint);}
                 case "coffee"->{p.moveTo(4,8);p.lineTo(18,8);p.lineTo(18,14);p.quadTo(18,19,13,19);p.lineTo(9,19);p.quadTo(4,19,4,14);p.close();p.moveTo(18,9);p.cubicTo(24,8,24,15,18,15);p.moveTo(3,22);p.lineTo(20,22);p.moveTo(8,2);p.lineTo(8,4);p.moveTo(13,2);p.lineTo(13,4);canvas.drawPath(p,paint);}
+                case "bolt"->{p.moveTo(13,3);p.lineTo(6,13);p.lineTo(11,13);p.lineTo(9,21);p.lineTo(18,10);p.lineTo(12,10);p.close();canvas.drawPath(p,paint);}
                 default->{}
             }canvas.restoreToCount(save);
         }
