@@ -185,7 +185,7 @@ final class IslandHost {
         if(!prefs.getBoolean("enabled",true))return;
         boolean call=i.getIntExtra("call",0)!=0;
         // A call notification may come from a package outside the message scope: it only feeds the
-        // call island, which has its own switch.
+        // call island, which filters by the same 「选择应用」 list inside CallWatcher.accepted().
         if(!call&&!prefs.getStringSet("scope_packages",Wire.DEFAULTS).contains(pkg))return;
         EntryStore.Entry<Intent> old=store.get(key);
         EntryStore.Entry<Intent> e=store.post(key,pkg,i.getStringExtra("conversation"),i.getStringExtra("fingerprint"),

@@ -61,15 +61,16 @@ public class UpdateActivity extends Activity {
         space(body,20);
 
         LinearLayout current=panel();current.setPadding(dp(20),dp(20),dp(20),dp(20));
-        current.addView(text("当前版本",12,secondary,true));
-        TextView version=text(versionName()+"  ·  "+versionCode(),24,foreground,true);version.setPadding(0,dp(8),0,0);current.addView(version);
-        TextView installed=text("已安装到此设备",11,secondary,false);installed.setPadding(0,dp(6),0,0);current.addView(installed);
+        TextView versionLabel=text("当前版本",12,secondary,true);versionLabel.setGravity(Gravity.CENTER);current.addView(versionLabel,new LinearLayout.LayoutParams(-1,-2));
+        // Only the version number is shown here; the internal test number is never displayed.
+        TextView version=text(versionName(),24,foreground,true);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(8),0,0);current.addView(version,new LinearLayout.LayoutParams(-1,-2));
+        TextView installed=text("已安装到此设备",11,secondary,false);installed.setGravity(Gravity.CENTER);installed.setPadding(0,dp(6),0,0);current.addView(installed,new LinearLayout.LayoutParams(-1,-2));
 
         updateButton=text("检测更新",15,0xffffffff,true);updateButton.setGravity(Gravity.CENTER);updateButton.setMinHeight(dp(50));updateButton.setBackground(shape(accent,15,0));updateButton.setContentDescription("检测更新");
         updateButton.setOnClickListener(v->checkLatest());
         LinearLayout.LayoutParams buttonParams=new LinearLayout.LayoutParams(-1,dp(50));buttonParams.topMargin=dp(20);current.addView(updateButton,buttonParams);
 
-        result=text("点击上方按钮检测 GitHub 上的最新版本",12,secondary,false);result.setPadding(0,dp(12),0,0);result.setLineSpacing(dp(3),1);result.setClickable(false);current.addView(result);
+        result=text("正在获取仓库最新版本…",12,secondary,false);result.setPadding(0,dp(12),0,0);result.setLineSpacing(dp(3),1);result.setClickable(false);current.addView(result);
         body.addView(current,new LinearLayout.LayoutParams(-1,-2));
         space(body,14);
 
@@ -80,12 +81,14 @@ public class UpdateActivity extends Activity {
         body.addView(repo,new LinearLayout.LayoutParams(-1,-2));
         space(body,22);
         TextView footer=text("开源项目 · 数据只在本机处理",11,secondary,false);footer.setGravity(Gravity.CENTER);body.addView(footer);
+        scroll.post(this::checkLatest);
     }
 
     private void checkLatest(){
         if(updateButton==null||!updateButton.isEnabled())return;
         updateButton.setEnabled(false);updateButton.setAlpha(.58f);updateButton.setText("检测中…");
-        result.setTextColor(secondary);result.setText("正在连接 GitHub…");result.setClickable(false);
+        updateButton.setOnClickListener(v->checkLatest());
+        result.setTextColor(secondary);result.setText("正在获取 GitHub 上的最新版本…");result.setClickable(false);result.setOnClickListener(null);
         new Thread(()->{
             String tag=null,html=REPO,asset=null,error=null;
             try{
@@ -108,24 +111,32 @@ public class UpdateActivity extends Activity {
             }catch(Exception e){error=e.getClass().getSimpleName();}
             final String ft=tag,fh=html,fa=asset,fe=error;
             runOnUiThread(()->{
-                updateButton.setEnabled(true);updateButton.setAlpha(1f);updateButton.setText("检测更新");
+                updateButton.setEnabled(true);updateButton.setAlpha(1f);updateButton.setText("检测更新");updateButton.setOnClickListener(v->checkLatest());
                 if(ft==null){
                     result.setTextColor(secondary);
                     result.setText("检测失败，请检查网络后重试"+(fe==null?"":"（"+fe+"）"));
+                    result.setClickable(false);result.setOnClickListener(null);
                     return;
                 }
                 int cmp=compareVersions(ft,versionName());
                 if(cmp>0){
                     latestUrl=fa==null||fa.isEmpty()?fh:fa;
                     result.setTextColor(accent);
-                    result.setText("发现新版本 "+ft+"  ·  点击这里打开下载页");
+                    result.setText("发现新版本 "+ft+"  ·  点击这里前往下载");
                     result.setClickable(true);
                     result.setOnClickListener(v->open(latestUrl));
+                    updateButton.setText("立即更新到 "+ft);
+                    updateButton.setOnClickListener(v->open(latestUrl));
+                }else if(cmp==0){
+                    latestUrl=fh;
+                    result.setTextColor(secondary);
+                    result.setText("当前已是最新版本  ·  "+ft);
+                    result.setClickable(false);result.setOnClickListener(null);
                 }else{
                     latestUrl=fh;
                     result.setTextColor(secondary);
-                    result.setText("已是最新版本  ·  "+ft);
-                    result.setClickable(false);
+                    result.setText("GitHub 最新版本 "+ft+"  ·  当前版本更高");
+                    result.setClickable(false);result.setOnClickListener(null);
                 }
             });
         },"update-check").start();

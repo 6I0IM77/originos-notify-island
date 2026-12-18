@@ -23,7 +23,11 @@ import java.util.*;
  * user switches to speaker, mutes or moves to a headset.
  */
 final class CallWatcher {
-    /** Reliable, known-good peers; used when "every app" is switched off. */
+    /**
+     * Apps whose own VoIP wording is trustworthy and whose pickup moment is known. The call
+     * island only ever listens to apps the user selected in 「选择应用」(scope_packages); this
+     * list is kept for matching well-known VoIP package names and for the timed-clock behaviour.
+     */
     private static final Set<String> PACKAGES=new LinkedHashSet<>(Arrays.asList(
             "com.tencent.mm","com.tencent.mobileqq","com.tencent.tim"));
     /**
@@ -450,15 +454,17 @@ final class CallWatcher {
         return null;
     }
     /**
-     * Any app that opens a voice-communication client may raise its own call island, unless it is
-     * the OEM dialer (which already has one) or the user limited the island to WeChat/QQ.
+     * The call island is opt-in per app: only packages ticked in 「选择应用」(scope_packages)
+     * may raise it. Everything else — SystemUI, the PC-mode shell ("界面（电脑模式）"), Telecom,
+     * launchers and any other app that happens to hold a voice channel — is ignored, so the
+     * island can never misread a system component as a call.
      */
     private boolean accepted(String pkg){
         if(pkg==null||pkg.isEmpty())return false;
         if(NATIVE_CALL.contains(pkg))return false;
         if(pkg.contains("incallui")||pkg.contains(".dialer")||pkg.contains("telecom"))return false;
-        if(host.prefs.getBoolean("call_island_all",true))return true;
-        return PACKAGES.contains(pkg);
+        Set<String> selected=host.prefs.getStringSet("scope_packages",Wire.DEFAULTS);
+        return selected!=null&&selected.contains(pkg);
     }
     private String processName(int pid){
         try{
@@ -471,7 +477,6 @@ final class CallWatcher {
         try{
             String[] packages=host.context().getPackageManager().getPackagesForUid(uid);
             if(packages==null)return null;
-            for(String name:packages)if(PACKAGES.contains(name))return name;
             for(String name:packages)if(accepted(name))return name;
         }catch(Throwable ignored){}
         return null;

@@ -59,7 +59,6 @@ public final class MainActivity extends Activity implements App.Listener {
                     .putString(MessageDisplay.RIGHT_PREF,displayMode().contentRight?MessageDisplay.RIGHT_CONTENT:MessageDisplay.RIGHT_NAME)
                     .putBoolean("call_island",prefs.getBoolean("call_island",true))
                     .putBoolean("call_contact_avatar",prefs.getBoolean("call_contact_avatar",true))
-                    .putBoolean("call_island_all",prefs.getBoolean("call_island_all",true))
                     .putInt("call_settle_ms",prefs.getInt("call_settle_ms",300))
                     .putBoolean("custom_bg",prefs.getBoolean("custom_bg",false))
                     .putBoolean("pickup_code",prefs.getBoolean("pickup_code",true))
@@ -128,9 +127,8 @@ public final class MainActivity extends Activity implements App.Listener {
 
         section("通话岛 · 实时状态","微信、QQ 等第三方语音通话的岛内显示");
         LinearLayout callPanel=panel();
-        addSwitch(callPanel,"call","call_island","通话上岛","语音或视频通话时，左侧显示联系人与头像、右侧实时显示通话时长，通话结束自动撤岛",true);divider(callPanel,64);
-        addSwitch(callPanel,"avatar","call_contact_avatar","显示联系人头像","优先使用通话通知带出的联系人头像，取不到时退回应用图标；关闭后始终显示应用图标",true);divider(callPanel,64);
-        addSwitch(callPanel,"call","call_island_all","所有应用通话上岛","除系统电话（已有官方通话岛）外，任何占用语音通话通道的应用都会上岛；关闭后仅微信、QQ、TIM 上岛",true);divider(callPanel,18);
+        addSwitch(callPanel,"call","call_island","通话上岛","语音或视频通话时，左侧显示联系人与头像、右侧实时显示通话时长，通话结束自动撤岛；仅对「选择应用」中勾选的应用生效",true);divider(callPanel,64);
+        addSwitch(callPanel,"avatar","call_contact_avatar","显示联系人头像","优先使用通话通知带出的联系人头像，取不到时退回应用图标；关闭后始终显示应用图标",true);divider(callPanel,18);
         LinearLayout delayBlock=column();delayBlock.setPadding(dp(18),dp(18),dp(18),dp(17));callPanel.addView(delayBlock);
         LinearLayout delayHead=row();delayHead.addView(text("计时延迟",15,foreground,true),new LinearLayout.LayoutParams(0,-2,1));
         delayLabel=text("",13,accent,true);delayLabel.setPadding(dp(11),dp(5),dp(11),dp(5));delayLabel.setBackground(shape(tint,10,0));delayHead.addView(delayLabel);delayBlock.addView(delayHead);
