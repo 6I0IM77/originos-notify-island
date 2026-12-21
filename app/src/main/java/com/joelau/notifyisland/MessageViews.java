@@ -148,6 +148,10 @@ final class MessageViews {
             setIncludeFontPadding(false);setSingleLine(true);
             setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             setHorizontallyScrolling(true);setEllipsize(null);setFocusable(false);
+            // Match the official OriginOS island text: clipped scrolling text fades out at
+            // whichever horizontal edge has hidden content instead of ending in a hard cut.
+            setHorizontalFadingEdgeEnabled(true);
+            setFadingEdgeLength(Math.max(1,Math.round(getResources().getDisplayMetrics().density*8f)));
         }
         void setTextSize(int h){setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,h*.40f);}
         /** Exact room this line needs, including a small rounding allowance. */
