@@ -6,12 +6,16 @@ import android.content.pm.*;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.*;
+import android.net.Uri;
 import android.os.*;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
+import java.io.*;
+import java.net.*;
 import java.util.*;
 import java.util.concurrent.*;
+import org.json.*;
 import io.github.libxposed.service.XposedService;
 
 public final class MainActivity extends Activity implements App.Listener {
@@ -41,7 +45,7 @@ public final class MainActivity extends Activity implements App.Listener {
     }};
     @Override public void onCreate(Bundle b){
         requestWindowFeature(Window.FEATURE_NO_TITLE);super.onCreate(b);if(getActionBar()!=null)getActionBar().hide();
-        getWindow().setDecorFitsSystemWindows(false);prefs=getSharedPreferences("local_settings",0);build();
+        getWindow().setDecorFitsSystemWindows(false);prefs=getSharedPreferences("local_settings",0);build();checkForUpdatePrompt();
     }
     @Override public void onStart(){
         super.onStart();visible=true;source="正在检测通知采集…";island="正在检测原子岛服务…";sourceReplyAt=0;islandReplyAt=0;
@@ -176,6 +180,125 @@ public final class MainActivity extends Activity implements App.Listener {
         LinearLayout.LayoutParams noteParams=new LinearLayout.LayoutParams(0,-2,1);noteParams.leftMargin=dp(12);privacy.addView(notes,noteParams);content.addView(privacy);
         Button support=new Button(this);support.setText("支持我一下，请我喝杯咖啡吧~");support.setTextSize(14);support.setTextColor(onSecondaryContainer);support.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));support.setAllCaps(false);support.setStateListAnimator(null);support.setGravity(Gravity.CENTER);support.setMinHeight(dp(56));support.setPadding(dp(16),dp(12),dp(16),dp(12));support.setBackground(pill(secondaryContainer,0,28));
         support.setCompoundDrawablesRelativeWithIntrinsicBounds(new UiGlyph("coffee",onSecondaryContainer,dp(20)),null,null,null);support.setCompoundDrawablePadding(dp(8));support.setOnClickListener(v->showCoffee());content.addView(support,new LinearLayout.LayoutParams(-1,-2));updateStatus();
+    }
+    /** 启动时静默检查 GitHub 最新 Release；有更高版本时拉取更新说明并以弹窗提示。 */
+    private void checkForUpdatePrompt(){
+        final String current=versionName();
+        if(current.isEmpty())return;
+        final SharedPreferences promptPrefs=getSharedPreferences("update_prompt",0);
+        worker.execute(()->{
+            String tag=null,name=null,notes=null,html=null,apk=null;
+            try{
+                HttpURLConnection connection=(HttpURLConnection)new URL("https://api.github.com/repos/6I0IM77/originos-notify-island/releases/latest").openConnection();
+                connection.setConnectTimeout(9000);connection.setReadTimeout(9000);
+                connection.setRequestProperty("Accept","application/vnd.github+json");
+                connection.setRequestProperty("User-Agent","OriginOS-Notify-Island/"+current);
+                if(connection.getResponseCode()==200){
+                    JSONObject object=new JSONObject(readText(connection.getInputStream()));
+                    String t=object.optString("tag_name","");if(!t.isEmpty())tag=t;
+                    name=object.optString("name","");
+                    notes=object.optString("body","");
+                    String h=object.optString("html_url","");if(!h.isEmpty())html=h;
+                    JSONArray assets=object.optJSONArray("assets");
+                    if(assets!=null)for(int i=0;i<assets.length();i++){
+                        JSONObject item=assets.optJSONObject(i);String assetName=item==null?null:item.optString("name","");
+                        if(assetName!=null&&assetName.toLowerCase(Locale.ROOT).endsWith(".apk")){apk=item.optString("browser_download_url","");break;}
+                    }
+                }
+                connection.disconnect();
+            }catch(Exception ignored){return;}
+            if(tag==null||compareVersions(tag,current)<=0)return;
+            final String ft=tag,fn=name,fb=notes,fh=html,fa=apk;
+            final String url=(fa==null||fa.isEmpty())?(fh==null||fh.isEmpty()?"https://github.com/6I0IM77/originos-notify-island":fh):fa;
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                long now=System.currentTimeMillis();
+                long lastAt=promptPrefs.getLong("last_prompt_at",0L);
+                // 同一时间窗口内只自动弹出一次，避免每次打开应用都打扰。
+                if(lastAt>0&&now>=lastAt&&now-lastAt<UPDATE_PROMPT_INTERVAL_MS)return;
+                promptPrefs.edit().putString("last_prompted",ft).putLong("last_prompt_at",now).apply();
+                showUpdatePromptDialog(ft,fn,fb,url);
+            });
+        });
+    }
+    private static final long UPDATE_PROMPT_INTERVAL_MS=24L*60L*60L*1000L;
+    /** 使用与设置页、检测更新页一致的 Material You 卡片风格展示更新说明。 */
+    private void showUpdatePromptDialog(String tag,String name,String notes,String url){
+        int onPrimary=MonetColors.onPrimary(this,dark);
+        Dialog dialog=new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout card=column();card.setBackground(shape(surfaceHigh,28,0));card.setPadding(dp(24),dp(24),dp(24),dp(22));
+        LinearLayout header=row();
+        FrameLayout badge=new FrameLayout(this);badge.setBackground(shape(tint,20,0));
+        ImageView updateIcon=new ImageView(this);updateIcon.setImageResource(R.drawable.ic_update);updateIcon.setColorFilter(iconTint);updateIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        badge.addView(updateIcon,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));
+        header.addView(badge,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        LinearLayout heading=column();LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(0,-2,1);hp.leftMargin=dp(14);header.addView(heading,hp);
+        heading.addView(text("发现新版本",20,foreground,true));
+        TextView version=text(tag,13,onIconContainer,true);version.setPadding(dp(10),dp(4),dp(10),dp(4));version.setBackground(pill(tint,0,14));
+        LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(-2,-2);vp.topMargin=dp(7);heading.addView(version,vp);
+        card.addView(header);
+        if(name!=null&&!name.isEmpty()&&!name.equalsIgnoreCase(tag)){
+            TextView title=text(name,14,secondary,true);title.setPadding(0,dp(14),0,0);card.addView(title);
+        }
+        final int maxNotesHeight=Math.min(dp(300),Math.round(getResources().getDisplayMetrics().heightPixels*0.36f));
+        ScrollView notesScroll=new ScrollView(this){
+            @Override protected void onMeasure(int widthSpec,int heightSpec){
+                super.onMeasure(widthSpec,MeasureSpec.makeMeasureSpec(maxNotesHeight,MeasureSpec.AT_MOST));
+            }
+        };
+        notesScroll.setFillViewport(false);notesScroll.setVerticalScrollBarEnabled(false);notesScroll.setClipToOutline(true);
+        notesScroll.setBackground(shape(surface,20,border));
+        TextView message=text(plainReleaseNotes(notes),14,foreground,false);message.setLineSpacing(dp(4),1);message.setPadding(dp(16),dp(14),dp(16),dp(14));
+        notesScroll.addView(message,new ScrollView.LayoutParams(-1,-2));
+        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.topMargin=dp(16);card.addView(notesScroll,sp);
+        LinearLayout actions=row();LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.topMargin=dp(18);card.addView(actions,ap);
+        TextView later=text("稍后",14,onSecondaryContainer,true);later.setGravity(Gravity.CENTER);later.setMinHeight(dp(50));later.setBackground(pill(secondaryContainer,0,25));
+        later.setOnClickListener(v->dialog.dismiss());
+        TextView go=text("前往更新",14,onPrimary,true);go.setGravity(Gravity.CENTER);go.setMinHeight(dp(50));go.setBackground(pill(accent,0,25));
+        go.setOnClickListener(v->{dialog.dismiss();openUpdateUrl(url);});
+        LinearLayout.LayoutParams lp1=new LinearLayout.LayoutParams(0,dp(50),1);actions.addView(later,lp1);
+        LinearLayout.LayoutParams lp2=new LinearLayout.LayoutParams(0,dp(50),1);lp2.leftMargin=dp(10);actions.addView(go,lp2);
+        dialog.setContentView(card);dialog.setCanceledOnTouchOutside(true);dialog.show();
+        Window window=dialog.getWindow();
+        if(window!=null){
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-dp(36),dp(420)),ViewGroup.LayoutParams.WRAP_CONTENT);
+            window.setDimAmount(0.45f);
+        }
+    }
+    private String versionName(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "";}}
+    private static String readText(InputStream input)throws Exception{
+        try(BufferedReader reader=new BufferedReader(new InputStreamReader(input,"UTF-8"))){StringBuilder out=new StringBuilder();String line;while((line=reader.readLine())!=null)out.append(line).append('\n');return out.toString();}
+    }
+    private static String plainReleaseNotes(String markdown){
+        if(markdown==null||markdown.trim().isEmpty())return "本次更新包含问题修复与稳定性改进。";
+        String normalized=markdown.replace("\r\n","\n").replace('\r','\n');
+        StringBuilder out=new StringBuilder();
+        for(String line:normalized.split("\n",-1)){
+            String text=line.trim();
+            if(text.startsWith("```"))continue;
+            text=text.replaceFirst("^#{1,6}\\s*","");
+            text=text.replaceFirst("^[-*+]\\s+","• ");
+            text=text.replace("**","").replace("__","").replace("`","");
+            text=text.replaceAll("\\[([^\\]]+)\\]\\([^)]+\\)","$1");
+            out.append(text).append('\n');
+        }
+        String result=out.toString().trim().replaceAll("\\n{3,}","\n\n");
+        return result.isEmpty()?"本次更新包含问题修复与稳定性改进。":result;
+    }
+    private static int compareVersions(String a,String b){
+        String[] x=a.replaceFirst("^[vV]","").split("[.-]"),y=b.replaceFirst("^[vV]","").split("[.-]");
+        for(int i=0;i<Math.max(x.length,y.length);i++){
+            int xi=i<x.length?parseVersionPart(x[i]):0,yi=i<y.length?parseVersionPart(y[i]):0;
+            if(xi!=yi)return xi>yi?1:-1;
+        }
+        return 0;
+    }
+    private static int parseVersionPart(String s){try{return Integer.parseInt(s.replaceAll("[^0-9].*",""));}catch(Exception e){return 0;}}
+    private void openUpdateUrl(String url){
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
+        catch(Exception ignored){Toast.makeText(this,"未找到浏览器",Toast.LENGTH_SHORT).show();}
     }
     /** Preferences are stored in the module process; ask it to repaint the current pill. */
     private void reload(){
