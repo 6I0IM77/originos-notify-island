@@ -119,9 +119,10 @@ final class MessageViews {
         row.setContentDescription(sender+"，"+right);return row;
     }
 
-    // One-pass scroller driven by the TextView's own scrollX. A vsync-aligned
-    // ValueAnimator pans to the end after a 1s dwell and holds; there is no blurred
-    // clone, edge mask or transparency layer on the text itself.
+    // Looping scroller driven by the TextView's own scrollX. A vsync-aligned
+    // ValueAnimator pans 0->end after a 1s dwell, holds briefly at the end, then
+    // jumps back to 0 and repeats for as long as the island half stays visible.
+    // Horizontal fading edges supply the soft clip at both sides.
     private static final long MARQUEE_DWELL_MS=1000L;
     private static final float MARQUEE_PX_PER_SEC=90f;
     /** Island text is capped to whole characters; anything longer scrolls within this limit. */
@@ -166,7 +167,7 @@ final class MessageViews {
                 setScrollX(0);return;
             }
             if(runner==null)runner=new MarqueeRunner(this);
-            runner.begin();
+            runner.begin(viewW);
         }
     }
 
@@ -183,16 +184,27 @@ final class MessageViews {
     private static final class MarqueeRunner implements Runnable{
         private final TextSlot slot;
         private ValueAnimator animator;
-        private int phase,max; // 0 dwell at start, 1 scrolling, 2 hold at end
+        private int phase,max,activeWidth=-1; // 0 dwell at start, 1 scrolling, 2 dwell at end
+        private boolean active;
         MarqueeRunner(TextSlot slot){this.slot=slot;}
-        void begin(){
-            if(animator!=null){animator.cancel();animator=null;}
-            phase=0;post(MARQUEE_DWELL_MS);
+        void begin(int width){
+            // onMeasure can call schedule() several times at the same width; keep the
+            // running cycle instead of cancelling and restarting it from zero.
+            if(active&&activeWidth==width)return;
+            cancel();
+            active=true;activeWidth=width;phase=0;
+            slot.setScrollX(0);
+            post(MARQUEE_DWELL_MS);
         }
         void stop(){
-            if(animator!=null){animator.cancel();animator=null;}
-            slot.removeCallbacks(this);
+            active=false;activeWidth=-1;
+            cancel();
             slot.setScrollX(0);
+        }
+        private void cancel(){
+            ValueAnimator a=animator;animator=null;
+            if(a!=null){a.removeAllListeners();a.removeAllUpdateListeners();a.cancel();}
+            slot.removeCallbacks(this);
         }
         private void post(long delay){slot.removeCallbacks(this);slot.postDelayed(this,delay);}
         private int resolveMax(){
@@ -203,20 +215,28 @@ final class MessageViews {
             return Math.max(0,Math.round(content)-viewW);
         }
         @Override public void run(){
-            if(!slot.isAttachedToWindow())return;
+            if(!active)return;
+            if(!slot.isAttachedToWindow()){post(100);return;}
             max=resolveMax();
-            if(max<=0){slot.setScrollX(0);phase=2;return;}
+            if(max<=0){slot.setScrollX(0);phase=2;slot.removeCallbacks(this);return;}
+            if(phase==2)slot.setScrollX(0); // end dwell finished: loop from the beginning
             phase=1;
             long duration=Math.round(max*1000L/MARQUEE_PX_PER_SEC);
-            animator=ValueAnimator.ofInt(0,max);
-            animator.setDuration(duration);
-            animator.setInterpolator(new LinearInterpolator());
-            animator.addUpdateListener(a->slot.setScrollX((Integer)a.getAnimatedValue()));
-            animator.addListener(new android.animation.AnimatorListenerAdapter(){
-                @Override public void onAnimationEnd(android.animation.Animator a){phase=2;}
-                @Override public void onAnimationCancel(android.animation.Animator a){phase=2;}
+            ValueAnimator a=ValueAnimator.ofInt(0,max);
+            animator=a;
+            a.setDuration(duration);
+            a.setInterpolator(new LinearInterpolator());
+            a.addUpdateListener(an->slot.setScrollX((Integer)an.getAnimatedValue()));
+            a.addListener(new android.animation.AnimatorListenerAdapter(){
+                @Override public void onAnimationEnd(android.animation.Animator an){
+                    if(!active||animator!=an)return;
+                    animator=null;
+                    phase=2;
+                    slot.setScrollX(max);
+                    post(MARQUEE_DWELL_MS);
+                }
             });
-            animator.start();
+            a.start();
         }
     }
 
