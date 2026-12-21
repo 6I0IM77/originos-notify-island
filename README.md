@@ -1,6 +1,13 @@
 # 原子岛通知（OriginOS 消息岛）
 
-Fork 自 [joelau0503/originos-notify-island](https://github.com/joelau0503/originos-notify-island)。本仓库为独立维护的 LSPosed 模块，把第三方应用消息、取件通知和通话接入 vivo / iQOO OriginOS 原生原子岛，原始通知仍保留在通知栏。当前版本 **1.0.2**。
+Fork 自 [joelau0503/originos-notify-island](https://github.com/joelau0503/originos-notify-island)。本仓库为独立维护的 LSPosed 模块，把第三方应用消息、取件通知和通话接入 vivo / iQOO OriginOS 原生原子岛，原始通知仍保留在通知栏。当前版本 **1.0.3**。
+
+## 1.0.3 更新：Material You 界面
+
+- **动态配色**：设置主页与检测更新页接入系统动态色（莫奈取色），背景、卡片、文字、开关、滑块、弹窗随壁纸和深浅色自动变化。
+- **Material 3 组件与排版**：28dp 大圆角卡片、胶囊分段选择、填充式更新按钮、M3 开关 / 滑块 / 状态点，统一标题、正文与分区标题的字号和字重；应用选择与打赏弹窗同步改为 M3 风格。
+- **细节统一**：图标容器、分隔线缩进、涟漪、自绘图标线宽与圆角优化；修复改版期间的空指针闪退。
+- 本版基于 1.0.2，保留通话岛应用范围限制、检测更新自动检查等全部修复；通知采集、原子岛渲染及通话 / 取件 / 充电岛核心逻辑未改动。
 
 ## 1.0.2 更新
 

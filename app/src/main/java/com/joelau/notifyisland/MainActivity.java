@@ -30,6 +30,7 @@ public final class MainActivity extends Activity implements App.Listener {
     private String source="等待系统钩子响应",island="等待系统钩子响应";
     private boolean visible,dark,savingCoffee;
     private int background,surface,foreground,secondary,border,accent,tint,iconTint;
+    private int surfaceHigh,surfaceHighest,secondaryContainer,onSecondaryContainer,iconContainer,onIconContainer;
     private long sourceReplyAt,islandReplyAt;
     private final Runnable poll=this::ping;
     private final BroadcastReceiver receiver=new BroadcastReceiver(){public void onReceive(Context c,Intent i){
@@ -72,31 +73,37 @@ public final class MainActivity extends Activity implements App.Listener {
 
     private void build(){
         dark=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        background=dark?0xff101216:0xfff5f6fa;surface=dark?0xff1c2027:Color.WHITE;foreground=dark?0xfff2f4f8:0xff1d2433;
-        secondary=dark?0xffa0a9b9:0xff697386;border=dark?0xff2b313b:0xffedf0f5;
-        accent=MonetColors.accent(this,dark);tint=MonetColors.container(this,dark);iconTint=accent;
+        // Material You tonal palette: every surface and foreground role follows the wallpaper.
+        background=MonetColors.surface(this,dark);surface=MonetColors.surfaceContainer(this,dark);foreground=MonetColors.onSurface(this,dark);
+        secondary=MonetColors.onSurfaceVariant(this,dark);border=MonetColors.outlineVariant(this,dark);
+        accent=MonetColors.primary(this,dark);tint=MonetColors.primaryContainer(this,dark);
+        surfaceHigh=MonetColors.surfaceContainerHigh(this,dark);surfaceHighest=MonetColors.surfaceContainerHighest(this,dark);
+        secondaryContainer=MonetColors.secondaryContainer(this,dark);onSecondaryContainer=MonetColors.onSecondaryContainer(this,dark);
+        iconContainer=MonetColors.primaryContainer(this,dark);onIconContainer=MonetColors.onPrimaryContainer(this,dark);iconTint=onIconContainer;
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);scroll.setVerticalScrollBarEnabled(false);scroll.setBackgroundColor(background);
         content=column();content.setPadding(dp(20),dp(22),dp(20),dp(28));scroll.addView(content);setContentView(scroll);
         scroll.setOnApplyWindowInsetsListener((v,insets)->{Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});scroll.requestApplyInsets();
         WindowInsetsController controller=getWindow().getInsetsController();
         if(controller!=null)controller.setSystemBarsAppearance(dark?0:WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
 
-        LinearLayout heading=row();heading.setGravity(Gravity.CENTER_VERTICAL);heading.setPadding(dp(2),0,dp(2),dp(20));LinearLayout titles=column();heading.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
-        titles.addView(text("原子岛通知",29,foreground,true));TextView subtitle=text("重要消息，一眼即达",13,secondary,false);subtitle.setPadding(0,dp(6),0,0);titles.addView(subtitle);
-        LinearLayout updateShortcut=column();updateShortcut.setGravity(Gravity.CENTER);updateShortcut.setPadding(0,0,0,0);updateShortcut.setBackground(ripple(Color.TRANSPARENT,18));
-        ImageView updateIcon=new ImageView(this);updateIcon.setImageResource(R.drawable.ic_update);updateIcon.setColorFilter(iconTint);updateIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        updateShortcut.addView(updateIcon,new LinearLayout.LayoutParams(dp(33),dp(33)));
-        TextView updateLabel=text("检测更新",11,accent,true);updateLabel.setGravity(Gravity.CENTER);updateLabel.setPadding(0,dp(3),0,0);updateShortcut.addView(updateLabel);
+        LinearLayout heading=row();heading.setGravity(Gravity.CENTER_VERTICAL);heading.setPadding(dp(4),dp(4),dp(2),dp(20));LinearLayout titles=column();heading.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
+        titles.addView(text("原子岛通知",30,foreground,true));TextView subtitle=text("重要消息，一眼即达",14,secondary,false);subtitle.setPadding(0,dp(6),0,0);titles.addView(subtitle);
+        LinearLayout updateShortcut=column();updateShortcut.setGravity(Gravity.CENTER);updateShortcut.setPadding(0,0,0,0);updateShortcut.setBackground(ripple(Color.TRANSPARENT,20));
+        FrameLayout updateBadge=new FrameLayout(this);updateBadge.setBackground(shape(secondaryContainer,20,0));
+        ImageView updateIcon=new ImageView(this);updateIcon.setImageResource(R.drawable.ic_update);updateIcon.setColorFilter(onSecondaryContainer);updateIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        updateBadge.addView(updateIcon,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));
+        updateShortcut.addView(updateBadge,new LinearLayout.LayoutParams(dp(40),dp(40)));
+        TextView updateLabel=text("检测更新",11,secondary,true);updateLabel.setGravity(Gravity.CENTER);updateLabel.setPadding(0,dp(4),0,0);updateShortcut.addView(updateLabel);
         updateShortcut.setContentDescription("检测更新");updateShortcut.setOnClickListener(v->startActivity(new Intent(this,UpdateActivity.class)));
-        heading.addView(updateShortcut,new LinearLayout.LayoutParams(dp(82),dp(70)));content.addView(heading);
+        heading.addView(updateShortcut,new LinearLayout.LayoutParams(dp(72),dp(72)));content.addView(heading);
 
-        LinearLayout enable=panel();enable.setBackground(shape(tint,24,0));LinearLayout enableRow=row();enableRow.setPadding(dp(18),dp(20),dp(18),dp(20));LinearLayout enableText=column();
-        enabledTitle=text("",18,foreground,true);enableText.addView(enabledTitle);TextView enableNote=text("让选中应用的消息显示在原子岛",12,secondary,false);enableNote.setPadding(0,dp(6),dp(12),0);enableText.addView(enableNote);
+        LinearLayout enable=panel();enable.setBackground(shape(tint,28,0));LinearLayout enableRow=row();enableRow.setPadding(dp(20),dp(20),dp(16),dp(20));LinearLayout enableText=column();
+        enabledTitle=text("",22,onIconContainer,true);enableText.addView(enabledTitle);TextView enableNote=text("让选中应用的消息显示在原子岛",13,onIconContainer,false);enableNote.setAlpha(.78f);enableNote.setPadding(0,dp(6),dp(12),0);enableText.addView(enableNote);
         enableRow.addView(enableText,new LinearLayout.LayoutParams(0,-2,1));Switch master=toggle("启用原子岛通知",prefs.getBoolean("enabled",true));enableRow.addView(master);
         enabledTitle.setText(master.isChecked()?"原子岛通知已开启":"原子岛通知已关闭");master.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean("enabled",checked).apply();enabledTitle.setText(checked?"原子岛通知已开启":"原子岛通知已关闭");reload();});
         enable.addView(enableRow);enableRow.setOnClickListener(v->master.toggle());
 
-        LinearLayout stateHeading=section("运行状态");TextView refresh=text("刷新",12,accent,true);refresh.setMinHeight(dp(48));refresh.setGravity(Gravity.CENTER);refresh.setPadding(dp(12),0,dp(2),0);refresh.setBackground(ripple(Color.TRANSPARENT,10));
+        LinearLayout stateHeading=section("运行状态");TextView refresh=text("刷新",13,accent,true);refresh.setMinHeight(dp(48));refresh.setGravity(Gravity.CENTER);refresh.setPadding(dp(12),0,dp(2),0);refresh.setBackground(ripple(Color.TRANSPARENT,20));
         refresh.setOnClickListener(v->{if(service!=null){source="正在检测通知采集…";island="正在检测原子岛服务…";updateStatus();ping();}else Toast.makeText(this,"请先在 LSPosed 中启用模块并重启",Toast.LENGTH_SHORT).show();});stateHeading.addView(refresh);
         LinearLayout states=panel();moduleDot=new View(this);sourceDot=new View(this);islandDot=new View(this);
         status=statusRow(states,"模块",moduleDot);divider(states,18);sourceStatus=statusRow(states,"采集",sourceDot);divider(states,18);islandStatus=statusRow(states,"显示",islandDot);
@@ -105,20 +112,20 @@ public final class MainActivity extends Activity implements App.Listener {
 
         LinearLayout display=panel();
         LinearLayout apps=settingRow(display,"apps","选择应用",null);
-        LinearLayout appLines=(LinearLayout)apps.getChildAt(1);selectedLabel=text("",12,secondary,false);selectedLabel.setPadding(0,dp(5),0,0);appLines.addView(selectedLabel);updateSelected();
-        apps.addView(glyphView("chevron",iconTint,18));apps.setBackground(ripple(Color.TRANSPARENT,22));apps.setOnClickListener(v->selectApps());divider(display,64);
+        LinearLayout appLines=(LinearLayout)apps.getChildAt(1);selectedLabel=text("",13,secondary,false);selectedLabel.setPadding(0,dp(5),0,0);appLines.addView(selectedLabel);updateSelected();
+        apps.addView(glyphView("chevron",secondary,20));apps.setBackground(ripple(Color.TRANSPARENT,24));apps.setOnClickListener(v->selectApps());divider(display,72);
 
         MessageDisplay style=displayMode();
         leftIndex=style.avatarLeft?0:1;rightIndex=style.contentRight?1:0;
         leftOptions=displayOption(display,"avatar","左侧显示","优先显示联系人头像，取不到时退回应用图标",
                 new String[]{"联系人头像","应用图标"},leftIndex,
                 i->{leftIndex=i;applyDisplay(i==0?MessageDisplay.LEFT_AVATAR:MessageDisplay.LEFT_ICON,rightIndex==0?MessageDisplay.RIGHT_NAME:MessageDisplay.RIGHT_CONTENT);});
-        divider(display,64);
+        divider(display,72);
         rightOptions=displayOption(display,"sender","右侧显示","选消息内容时，联系人名字自动放到左侧",
                 new String[]{"联系人名字","消息内容"},rightIndex,
                 i->{rightIndex=i;applyDisplay(leftIndex==0?MessageDisplay.LEFT_AVATAR:MessageDisplay.LEFT_ICON,i==0?MessageDisplay.RIGHT_NAME:MessageDisplay.RIGHT_CONTENT);});
-        divider(display,64);
-        addSwitch(display,"count","show_count","未读数量","在消息岛右侧显示消息数量",true);divider(display,64);
+        divider(display,72);
+        addSwitch(display,"count","show_count","未读数量","在消息岛右侧显示消息数量",true);divider(display,72);
         addSwitch(display,"wide","wide","固定原子岛长度","使用固定的胶囊尺寸，关闭后按内容自动适应；超出可用宽度的文字滚动显示",false);
 
         section("消息岛 · 外观","原子岛的背景由谁绘制");
@@ -127,17 +134,17 @@ public final class MainActivity extends Activity implements App.Listener {
 
         section("通话岛 · 实时状态","微信、QQ 等第三方语音通话的岛内显示");
         LinearLayout callPanel=panel();
-        addSwitch(callPanel,"call","call_island","通话上岛","语音或视频通话时，左侧显示联系人与头像、右侧实时显示通话时长，通话结束自动撤岛；仅对「选择应用」中勾选的应用生效",true);divider(callPanel,64);
+        addSwitch(callPanel,"call","call_island","通话上岛","语音或视频通话时，左侧显示联系人与头像、右侧实时显示通话时长，通话结束自动撤岛；仅对「选择应用」中勾选的应用生效",true);divider(callPanel,72);
         addSwitch(callPanel,"avatar","call_contact_avatar","显示联系人头像","优先使用通话通知带出的联系人头像，取不到时退回应用图标；关闭后始终显示应用图标",true);divider(callPanel,18);
-        LinearLayout delayBlock=column();delayBlock.setPadding(dp(18),dp(18),dp(18),dp(17));callPanel.addView(delayBlock);
-        LinearLayout delayHead=row();delayHead.addView(text("计时延迟",15,foreground,true),new LinearLayout.LayoutParams(0,-2,1));
-        delayLabel=text("",13,accent,true);delayLabel.setPadding(dp(11),dp(5),dp(11),dp(5));delayLabel.setBackground(shape(tint,10,0));delayHead.addView(delayLabel);delayBlock.addView(delayHead);
-        TextView delayNote=text("对方接听后延迟多久才开始计时。通话应用自己的计时通常晚于接听动作，调大这个值可让两端显示对齐",12,secondary,false);
+        LinearLayout delayBlock=column();delayBlock.setPadding(dp(18),dp(18),dp(18),dp(16));callPanel.addView(delayBlock);
+        LinearLayout delayHead=row();delayHead.addView(text("计时延迟",16,foreground,true),new LinearLayout.LayoutParams(0,-2,1));
+        delayLabel=text("",13,onSecondaryContainer,true);delayLabel.setPadding(dp(12),dp(6),dp(12),dp(6));delayLabel.setBackground(shape(secondaryContainer,14,0));delayHead.addView(delayLabel);delayBlock.addView(delayHead);
+        TextView delayNote=text("对方接听后延迟多久才开始计时。通话应用自己的计时通常晚于接听动作，调大这个值可让两端显示对齐",13,secondary,false);
         delayNote.setLineSpacing(dp(2),1);delayNote.setPadding(0,dp(6),0,0);delayBlock.addView(delayNote);
-        delay=new SeekBar(this);delay.setMax(16);delay.setProgress(Math.max(0,Math.min(16,prefs.getInt("call_settle_ms",300)/50)));delay.setProgressTintList(ColorStateList.valueOf(accent));delay.setThumbTintList(ColorStateList.valueOf(accent));delay.setProgressBackgroundTintList(ColorStateList.valueOf(border));delay.setContentDescription("通话计时延迟，0 至 800 毫秒");
+        delay=new SeekBar(this);delay.setMax(16);delay.setProgress(Math.max(0,Math.min(16,prefs.getInt("call_settle_ms",300)/50)));delay.setProgressTintList(ColorStateList.valueOf(accent));delay.setThumbTintList(ColorStateList.valueOf(accent));delay.setProgressBackgroundTintList(ColorStateList.valueOf(surfaceHighest));delay.setContentDescription("通话计时延迟，0 至 800 毫秒");
         LinearLayout.LayoutParams delayParams=new LinearLayout.LayoutParams(-1,dp(48));delayParams.topMargin=dp(6);delayBlock.addView(delay,delayParams);
         delayLabel.setText(getString(R.string.millis_value,delay.getProgress()*50));
-        LinearLayout delayEnds=row();delayEnds.addView(text("0 毫秒",11,secondary,false),new LinearLayout.LayoutParams(0,-2,1));delayEnds.addView(text("800 毫秒",11,secondary,false));delayBlock.addView(delayEnds);
+        LinearLayout delayEnds=row();delayEnds.addView(text("0 毫秒",12,secondary,false),new LinearLayout.LayoutParams(0,-2,1));delayEnds.addView(text("800 毫秒",12,secondary,false));delayBlock.addView(delayEnds);
         delay.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int n,boolean user){delayLabel.setText(getString(R.string.millis_value,n*50));}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){prefs.edit().putInt("call_settle_ms",s.getProgress()*50).apply();reload();}});
 
         section("取件码岛","自动识别购物、快递通知和短信里的取件码");
@@ -151,22 +158,24 @@ public final class MainActivity extends Activity implements App.Listener {
         section("停留与消失","消息岛出现之后怎么收起");
         LinearLayout duration=panel();
         addSwitch(duration,"pin","permanent","消息常驻","保留至点击、关闭或原通知移除",false);divider(duration,18);
-        timer=column();timer.setPadding(dp(18),dp(18),dp(18),dp(17));duration.addView(timer);LinearLayout timeHeading=row();timeHeading.addView(text("停留时间",15,foreground,true),new LinearLayout.LayoutParams(0,-2,1));
-        timeLabel=text("",13,accent,true);timeLabel.setPadding(dp(11),dp(5),dp(11),dp(5));timeLabel.setBackground(shape(tint,10,0));timeHeading.addView(timeLabel);timer.addView(timeHeading);
-        time=new SeekBar(this);time.setMax(27);time.setProgress(Math.max(0,Math.min(27,prefs.getInt("show_seconds",8)-3)));time.setProgressTintList(ColorStateList.valueOf(accent));time.setThumbTintList(ColorStateList.valueOf(accent));time.setProgressBackgroundTintList(ColorStateList.valueOf(border));time.setContentDescription("消息停留时间，3 至 30 秒");
+        timer=column();timer.setPadding(dp(18),dp(18),dp(18),dp(16));duration.addView(timer);LinearLayout timeHeading=row();timeHeading.addView(text("停留时间",16,foreground,true),new LinearLayout.LayoutParams(0,-2,1));
+        timeLabel=text("",13,onSecondaryContainer,true);timeLabel.setPadding(dp(12),dp(6),dp(12),dp(6));timeLabel.setBackground(shape(secondaryContainer,14,0));timeHeading.addView(timeLabel);timer.addView(timeHeading);
+        time=new SeekBar(this);time.setMax(27);time.setProgress(Math.max(0,Math.min(27,prefs.getInt("show_seconds",8)-3)));time.setProgressTintList(ColorStateList.valueOf(accent));time.setThumbTintList(ColorStateList.valueOf(accent));time.setProgressBackgroundTintList(ColorStateList.valueOf(surfaceHighest));time.setContentDescription("消息停留时间，3 至 30 秒");
         LinearLayout.LayoutParams sliderParams=new LinearLayout.LayoutParams(-1,dp(48));sliderParams.topMargin=dp(6);timer.addView(time,sliderParams);timeLabel.setText(getString(R.string.seconds_value,time.getProgress()+3));
-        LinearLayout ends=row();ends.addView(text("3 秒",11,secondary,false),new LinearLayout.LayoutParams(0,-2,1));ends.addView(text("30 秒",11,secondary,false));timer.addView(ends);updateTimer();
+        LinearLayout ends=row();ends.addView(text("3 秒",12,secondary,false),new LinearLayout.LayoutParams(0,-2,1));ends.addView(text("30 秒",12,secondary,false));timer.addView(ends);updateTimer();
         time.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int n,boolean user){timeLabel.setText(getString(R.string.seconds_value,n+3));}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){prefs.edit().putInt("show_seconds",s.getProgress()+3).apply();reload();}});
 
-        LinearLayout privacy=row();privacy.setGravity(Gravity.TOP);privacy.setPadding(dp(6),dp(22),dp(6),dp(17));privacy.addView(glyphView("shield",iconTint,16));
+        LinearLayout privacy=row();privacy.setGravity(Gravity.TOP);privacy.setPadding(dp(6),dp(24),dp(6),dp(18));
+        FrameLayout shieldWrap=new FrameLayout(this);shieldWrap.setBackground(shape(secondaryContainer,18,0));
+        shieldWrap.addView(glyphView("shield",onSecondaryContainer,16),new FrameLayout.LayoutParams(dp(16),dp(16),Gravity.CENTER));privacy.addView(shieldWrap,new LinearLayout.LayoutParams(dp(36),dp(36)));
         LinearLayout notes=column();
-        notes.addView(text("仅在本机处理通知",12,secondary,true));
-        TextView setup=text("首次启用\n在LSPosed勾选系统界面与系统界面组件，重启手机。",11,secondary,false);setup.setLineSpacing(dp(4),1);setup.setPadding(0,dp(10),0,0);notes.addView(setup);
-        TextView details=text("查看消息详情\n点击消息岛展开卡片详情，长按消息岛默认小窗打开；卡片详情直接下拉也可以小窗打开。",11,secondary,false);details.setLineSpacing(dp(4),1);details.setPadding(0,dp(10),0,0);notes.addView(details);
-        TextView callNote=text("通话上岛\n点一下通话岛，直接回到应用内的接听 / 挂断页面，缩成小窗或切到后台时同样有效。",11,secondary,false);callNote.setLineSpacing(dp(4),1);callNote.setPadding(0,dp(10),0,0);notes.addView(callNote);
-        LinearLayout.LayoutParams noteParams=new LinearLayout.LayoutParams(0,-2,1);noteParams.leftMargin=dp(9);privacy.addView(notes,noteParams);content.addView(privacy);
-        Button support=new Button(this);support.setText("支持我一下，请我喝杯咖啡吧~");support.setTextSize(14);support.setTextColor(accent);support.setTypeface(null,Typeface.BOLD);support.setAllCaps(false);support.setStateListAnimator(null);support.setGravity(Gravity.CENTER);support.setMinHeight(dp(58));support.setPadding(dp(14),dp(12),dp(14),dp(12));support.setBackground(ripple(tint,20));
-        support.setCompoundDrawablesRelativeWithIntrinsicBounds(new UiGlyph("coffee",iconTint,dp(22)),null,null,null);support.setCompoundDrawablePadding(dp(8));support.setOnClickListener(v->showCoffee());content.addView(support,new LinearLayout.LayoutParams(-1,-2));updateStatus();
+        notes.addView(text("仅在本机处理通知",14,foreground,true));
+        TextView setup=text("首次启用\n在LSPosed勾选系统界面与系统界面组件，重启手机。",12,secondary,false);setup.setLineSpacing(dp(3),1);setup.setPadding(0,dp(10),0,0);notes.addView(setup);
+        TextView details=text("查看消息详情\n点击消息岛展开卡片详情，长按消息岛默认小窗打开；卡片详情直接下拉也可以小窗打开。",12,secondary,false);details.setLineSpacing(dp(3),1);details.setPadding(0,dp(10),0,0);notes.addView(details);
+        TextView callNote=text("通话上岛\n点一下通话岛，直接回到应用内的接听 / 挂断页面，缩成小窗或切到后台时同样有效。",12,secondary,false);callNote.setLineSpacing(dp(3),1);callNote.setPadding(0,dp(10),0,0);notes.addView(callNote);
+        LinearLayout.LayoutParams noteParams=new LinearLayout.LayoutParams(0,-2,1);noteParams.leftMargin=dp(12);privacy.addView(notes,noteParams);content.addView(privacy);
+        Button support=new Button(this);support.setText("支持我一下，请我喝杯咖啡吧~");support.setTextSize(14);support.setTextColor(onSecondaryContainer);support.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));support.setAllCaps(false);support.setStateListAnimator(null);support.setGravity(Gravity.CENTER);support.setMinHeight(dp(56));support.setPadding(dp(16),dp(12),dp(16),dp(12));support.setBackground(pill(secondaryContainer,0,28));
+        support.setCompoundDrawablesRelativeWithIntrinsicBounds(new UiGlyph("coffee",onSecondaryContainer,dp(20)),null,null,null);support.setCompoundDrawablePadding(dp(8));support.setOnClickListener(v->showCoffee());content.addView(support,new LinearLayout.LayoutParams(-1,-2));updateStatus();
     }
     /** Preferences are stored in the module process; ask it to repaint the current pill. */
     private void reload(){
@@ -192,7 +201,8 @@ public final class MainActivity extends Activity implements App.Listener {
     private MessageDisplay displayMode(){return MessageDisplay.read(prefs);}
     private void updateStatus(){
         if(status==null)return;status.setText(service==null?"LSP 未连接":"LSP 已连接");sourceStatus.setText(source);islandStatus.setText(island);
-        moduleDot.setBackground(shape(service==null?secondary:0xff46ad88,5,0));sourceDot.setBackground(shape(source.contains("已连接")?0xff46ad88:secondary,5,0));islandDot.setBackground(shape(island.contains("已连接")?0xff46ad88:secondary,5,0));
+        int on=accent,off=MonetColors.outline(this,dark),bad=MonetColors.error(this,dark);
+        moduleDot.setBackground(shape(service==null?bad:on,8,0));sourceDot.setBackground(shape(source.contains("已连接")?on:off,8,0));islandDot.setBackground(shape(island.contains("已连接")?on:off,8,0));
     }
     private void ping(){
         if(service==null||!visible)return;handler.removeCallbacks(poll);Intent base=new Intent(Wire.ID+".STATUS").setPackage(getPackageName());PendingIntent reply=PendingIntent.getBroadcast(this,47,base,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE);
@@ -200,32 +210,32 @@ public final class MainActivity extends Activity implements App.Listener {
         handler.postDelayed(()->{if(!visible||service==null)return;if(sourceReplyAt<sentAt)source="通知采集暂未响应，请检查系统界面作用域";if(islandReplyAt<sentAt)island="原子岛服务暂未响应，可能尚未启动或已空闲退出";updateStatus();},4000);handler.postDelayed(poll,5000);
     }
     private LinearLayout section(String title){
-        LinearLayout line=column();line.setPadding(dp(4),dp(20),dp(4),dp(9));line.addView(text(title,13,foreground,true));content.addView(line);return line;
+        LinearLayout line=column();line.setPadding(dp(6),dp(24),dp(4),dp(8));TextView label=text(title,14,accent,true);label.setLetterSpacing(0.02f);line.addView(label);content.addView(line);return line;
     }
     private LinearLayout section(String title,String caption){
-        LinearLayout line=column();line.setPadding(dp(4),dp(20),dp(4),dp(9));line.addView(text(title,13,foreground,true));
-        TextView note=text(caption,11,secondary,false);note.setPadding(0,dp(4),0,0);line.addView(note);content.addView(line);return line;
+        LinearLayout line=column();line.setPadding(dp(6),dp(24),dp(4),dp(8));TextView label=text(title,14,accent,true);label.setLetterSpacing(0.02f);line.addView(label);
+        TextView note=text(caption,12,secondary,false);note.setPadding(0,dp(4),0,0);line.addView(note);content.addView(line);return line;
     }
-    private LinearLayout panel(){LinearLayout panel=column();panel.setBackground(shape(surface,24,0));content.addView(panel,new LinearLayout.LayoutParams(-1,-2));return panel;}
+    private LinearLayout panel(){LinearLayout panel=column();panel.setBackground(shape(surface,28,0));content.addView(panel,new LinearLayout.LayoutParams(-1,-2));return panel;}
     private TextView statusRow(LinearLayout parent,String label,View dot){
-        LinearLayout row=row();row.setPadding(dp(18),dp(13),dp(18),dp(13));row.addView(dot,new LinearLayout.LayoutParams(dp(7),dp(7)));TextView title=text(label,12,secondary,false);title.setPadding(dp(10),0,dp(14),0);row.addView(title);
-        TextView value=text("",12,foreground,false);value.setGravity(Gravity.END);row.addView(value,new LinearLayout.LayoutParams(0,-2,1));parent.addView(row);return value;
+        LinearLayout row=row();row.setPadding(dp(18),dp(14),dp(18),dp(14));row.addView(dot,new LinearLayout.LayoutParams(dp(8),dp(8)));TextView title=text(label,13,secondary,false);title.setPadding(dp(12),0,dp(14),0);row.addView(title);
+        TextView value=text("",13,foreground,true);value.setGravity(Gravity.END);row.addView(value,new LinearLayout.LayoutParams(0,-2,1));parent.addView(row);return value;
     }
     /** 与其它设置行同一套图标+标题样式，下面是两选一的分段控件。 */
     private TextView[] displayOption(LinearLayout parent,String glyph,String title,String detail,String[] labels,int selected,java.util.function.IntConsumer pick){
-        LinearLayout block=column();block.setPadding(dp(18),dp(17),dp(16),dp(16));parent.addView(block,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout block=column();block.setPadding(dp(18),dp(18),dp(18),dp(15));parent.addView(block,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout head=row();
-        FrameLayout icon=new FrameLayout(this);icon.setBackground(shape(tint,12,0));
-        icon.addView(glyphView(glyph,iconTint,21),new FrameLayout.LayoutParams(dp(21),dp(21),Gravity.CENTER));
-        head.addView(icon,new LinearLayout.LayoutParams(dp(34),dp(34)));
-        LinearLayout lines=column();lines.setPadding(dp(12),0,dp(12),0);head.addView(lines,new LinearLayout.LayoutParams(0,-2,1));
-        lines.addView(text(title,15,foreground,true));
-        TextView note=text(detail,12,secondary,false);note.setPadding(0,dp(5),0,0);lines.addView(note);
+        FrameLayout icon=new FrameLayout(this);icon.setBackground(shape(iconContainer,20,0));
+        icon.addView(glyphView(glyph,onIconContainer,22),new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));
+        head.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(40)));
+        LinearLayout lines=column();lines.setPadding(dp(14),0,dp(12),0);head.addView(lines,new LinearLayout.LayoutParams(0,-2,1));
+        lines.addView(text(title,16,foreground,true));
+        TextView note=text(detail,13,secondary,false);note.setPadding(0,dp(5),0,0);lines.addView(note);
         block.addView(head);
-        LinearLayout chips=row();LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.topMargin=dp(12);block.addView(chips,cp);
+        LinearLayout chips=row();LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.topMargin=dp(14);block.addView(chips,cp);
         TextView[] cells=new TextView[labels.length];
         for(int i=0;i<labels.length;i++){
-            TextView chip=text(labels[i],13,secondary,true);chip.setGravity(Gravity.CENTER);chip.setPadding(dp(2),dp(10),dp(2),dp(10));chip.setMinHeight(dp(40));
+            TextView chip=text(labels[i],14,secondary,true);chip.setGravity(Gravity.CENTER);chip.setPadding(dp(2),dp(10),dp(2),dp(10));chip.setMinHeight(dp(40));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(i>0)lp.leftMargin=dp(8);chips.addView(chip,lp);cells[i]=chip;
             final int index=i;
             chip.setOnClickListener(v->{pick.accept(index);paintOptions(cells,index);});
@@ -238,15 +248,15 @@ public final class MainActivity extends Activity implements App.Listener {
         if(cells==null)return;
         for(int i=0;i<cells.length;i++){
             boolean on=i==selected;
-            cells[i].setTextColor(on?accent:secondary);
-            cells[i].setBackground(on?shape(tint,14,accent):shape(background,14,border));
+            cells[i].setTextColor(on?onSecondaryContainer:secondary);
+            cells[i].setBackground(on?pill(secondaryContainer,0,20):pill(Color.TRANSPARENT,MonetColors.outline(this,dark),20));
         }
     }
 
     private LinearLayout settingRow(LinearLayout parent,String glyph,String title,String detail){
-        LinearLayout row=row();row.setPadding(dp(18),dp(17),dp(16),dp(17));row.setMinimumHeight(dp(78));FrameLayout icon=new FrameLayout(this);icon.setBackground(shape(tint,12,0));icon.addView(glyphView(glyph,iconTint,21),new FrameLayout.LayoutParams(dp(21),dp(21),Gravity.CENTER));row.addView(icon,new LinearLayout.LayoutParams(dp(34),dp(34)));
-        LinearLayout lines=column();lines.setPadding(dp(12),0,dp(12),0);row.addView(lines,new LinearLayout.LayoutParams(0,-2,1));lines.addView(text(title,15,foreground,true));
-        if(detail!=null){TextView description=text(detail,12,secondary,false);description.setPadding(0,dp(5),0,0);description.setLineSpacing(dp(2),1);lines.addView(description);}parent.addView(row);return row;
+        LinearLayout row=row();row.setPadding(dp(18),dp(16),dp(16),dp(16));row.setMinimumHeight(dp(76));FrameLayout icon=new FrameLayout(this);icon.setBackground(shape(iconContainer,20,0));icon.addView(glyphView(glyph,onIconContainer,22),new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));row.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(40)));
+        LinearLayout lines=column();lines.setPadding(dp(14),0,dp(12),0);row.addView(lines,new LinearLayout.LayoutParams(0,-2,1));lines.addView(text(title,16,foreground,true));
+        if(detail!=null){TextView description=text(detail,13,secondary,false);description.setPadding(0,dp(5),0,0);description.setLineSpacing(dp(2),1);lines.addView(description);}parent.addView(row);return row;
     }
     private void addSwitch(LinearLayout parent,String glyph,String key,String title,String detail,boolean def){
         LinearLayout row=settingRow(parent,glyph,title,detail);Switch control=toggle(title,prefs.getBoolean(key,def));row.addView(control);control.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean(key,checked).apply();if(key.equals("permanent"))updateTimer();reload();});row.setOnClickListener(v->control.toggle());
@@ -255,16 +265,18 @@ public final class MainActivity extends Activity implements App.Listener {
         Switch control=new Switch(this);control.setChecked(checked);control.setContentDescription(description);control.setMinHeight(dp(48));control.setMinWidth(dp(48));
         // Keep the original platform drawable dimensions and insets from 0.1.12. Only
         // tint changes; replacing intrinsic track/thumb sizes enlarges Android Switch.
-        control.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{MonetColors.onAccent(this,dark),dark?0xffb6becb:Color.WHITE}));
+        // Material You mapping: primary track + on-primary thumb when on, outline thumb
+        // on a surface-container-highest track when off.
+        control.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{MonetColors.onPrimary(this,dark),MonetColors.outline(this,dark)}));
         control.setTrackTintMode(PorterDuff.Mode.SRC_IN);
-        control.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{iconTint,dark?0xff3d4654:0xffc9d0de}));return control;
+        control.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{accent,surfaceHighest}));return control;
     }
     private void divider(LinearLayout parent,int inset){View line=new View(this);line.setBackgroundColor(border);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.leftMargin=dp(inset);lp.rightMargin=dp(18);parent.addView(line,lp);}
     private void updateSelected(){if(selectedLabel!=null)selectedLabel.setText(getString(R.string.selected_apps,prefs.getStringSet("scope_packages",Wire.DEFAULTS).size()));}
 
     private void selectApps(){
-        LinearLayout box=column();box.setPadding(dp(22),dp(8),dp(22),0);EditText search=new EditText(this);search.setSingleLine();search.setTextSize(14);search.setTextColor(foreground);search.setHintTextColor(secondary);search.setHint("搜索应用名称或包名");search.setPadding(dp(14),0,dp(14),0);search.setBackground(shape(background,14,0));box.addView(search,new LinearLayout.LayoutParams(-1,dp(48)));
-        LinearLayout actions=row();actions.setPadding(0,dp(6),0,0);TextView resultCount=text("",11,secondary,false);actions.addView(resultCount,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout box=column();box.setPadding(dp(24),dp(8),dp(24),0);EditText search=new EditText(this);search.setSingleLine();search.setTextSize(15);search.setTextColor(foreground);search.setHintTextColor(secondary);search.setHint("搜索应用名称或包名");search.setPadding(dp(18),0,dp(18),0);search.setBackground(shape(surfaceHighest,26,0));box.addView(search,new LinearLayout.LayoutParams(-1,dp(52)));
+        LinearLayout actions=row();actions.setPadding(0,dp(6),0,0);TextView resultCount=text("",12,secondary,false);actions.addView(resultCount,new LinearLayout.LayoutParams(0,-2,1));
         Button selectAll=selectionButton("全选"),inverse=selectionButton("反选");selectAll.setEnabled(false);inverse.setEnabled(false);actions.addView(selectAll);actions.addView(inverse);box.addView(actions);
         TextView loading=text("正在读取应用列表…",13,secondary,false);loading.setPadding(0,dp(12),0,0);box.addView(loading);ListView list=new ListView(this);list.setDivider(null);list.setClipToPadding(false);list.setPadding(0,dp(8),0,0);
         int listHeight=Math.max(150,Math.min(390,Math.round(getResources().getDisplayMetrics().heightPixels/getResources().getDisplayMetrics().density)-350));box.addView(list,new LinearLayout.LayoutParams(-1,dp(listHeight)));
@@ -292,10 +304,10 @@ public final class MainActivity extends Activity implements App.Listener {
                 BaseAdapter adapter=new BaseAdapter(){
                     public int getCount(){return shown.size();}public Object getItem(int p){return shown.get(p);}public long getItemId(int p){return p;}
                     public View getView(int p,View old,ViewGroup parent){
-                        ApplicationInfo a=shown.get(p);LinearLayout row=row();row.setPadding(0,dp(10),0,dp(10));ImageView icon=new ImageView(MainActivity.this);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                        try{icon.setImageDrawable(DesktopIcons.load(MainActivity.this,a.packageName));}catch(PackageManager.NameNotFoundException ignored){icon.setImageDrawable(a.loadIcon(getPackageManager()));}row.addView(icon,new LinearLayout.LayoutParams(dp(38),dp(38)));
-                        LinearLayout lines=column();lines.setPadding(dp(12),0,dp(8),0);row.addView(lines,new LinearLayout.LayoutParams(0,-2,1));TextView name=text(names.get(a.packageName),14,foreground,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);lines.addView(name);
-                        TextView pkg=text(a.packageName,10,secondary,false);pkg.setSingleLine();pkg.setEllipsize(TextUtils.TruncateAt.MIDDLE);pkg.setPadding(0,dp(4),0,0);lines.addView(pkg);CheckBox cb=new CheckBox(MainActivity.this);cb.setButtonTintList(ColorStateList.valueOf(iconTint));cb.setChecked(selected.contains(a.packageName));cb.setClickable(false);cb.setFocusable(false);row.addView(cb);return row;
+                        ApplicationInfo a=shown.get(p);LinearLayout row=row();row.setPadding(0,dp(11),0,dp(11));ImageView icon=new ImageView(MainActivity.this);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                        try{icon.setImageDrawable(DesktopIcons.load(MainActivity.this,a.packageName));}catch(PackageManager.NameNotFoundException ignored){icon.setImageDrawable(a.loadIcon(getPackageManager()));}row.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(40)));
+                        LinearLayout lines=column();lines.setPadding(dp(14),0,dp(8),0);row.addView(lines,new LinearLayout.LayoutParams(0,-2,1));TextView name=text(names.get(a.packageName),15,foreground,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);lines.addView(name);
+                        TextView pkg=text(a.packageName,11,secondary,false);pkg.setSingleLine();pkg.setEllipsize(TextUtils.TruncateAt.MIDDLE);pkg.setPadding(0,dp(4),0,0);lines.addView(pkg);CheckBox cb=new CheckBox(MainActivity.this);cb.setButtonTintList(ColorStateList.valueOf(accent));cb.setChecked(selected.contains(a.packageName));cb.setClickable(false);cb.setFocusable(false);row.addView(cb);return row;
                     }
                 };list.setAdapter(adapter);
                 // Sort once from saved choices above; editing changes checks,
@@ -315,20 +327,20 @@ public final class MainActivity extends Activity implements App.Listener {
             });
         });
     }
-    private Button selectionButton(String title){Button b=new Button(this);b.setText(title);b.setTextSize(12);b.setTextColor(new ColorStateList(new int[][]{new int[]{android.R.attr.state_enabled},new int[]{}},new int[]{accent,secondary}));b.setAllCaps(false);b.setMinWidth(dp(56));b.setMinimumWidth(dp(56));b.setMinHeight(dp(48));b.setPadding(dp(10),0,dp(10),0);b.setBackground(ripple(Color.TRANSPARENT,12));b.setStateListAnimator(null);return b;}
+    private Button selectionButton(String title){Button b=new Button(this);b.setText(title);b.setTextSize(13);b.setTextColor(new ColorStateList(new int[][]{new int[]{android.R.attr.state_enabled},new int[]{}},new int[]{accent,secondary}));b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setAllCaps(false);b.setMinWidth(dp(56));b.setMinimumWidth(dp(56));b.setMinHeight(dp(48));b.setPadding(dp(10),0,dp(10),0);b.setBackground(ripple(Color.TRANSPARENT,20));b.setStateListAnimator(null);return b;}
     private void showCoffee(){
         LinearLayout box=column();box.setPadding(dp(24),dp(8),dp(24),dp(4));
-        TextView message=text("这个模块免费、开源，代码全部在 GitHub 上。如果它帮到了你，可以随意打赏，金额不限，不打赏也不影响任何功能。",12,secondary,false);message.setGravity(Gravity.CENTER);message.setPadding(0,0,0,dp(4));box.addView(message);
+        TextView message=text("这个模块免费、开源，代码全部在 GitHub 上。如果它帮到了你，可以随意打赏，金额不限，不打赏也不影响任何功能。",13,secondary,false);message.setGravity(Gravity.CENTER);message.setLineSpacing(dp(2),1);message.setPadding(0,0,0,dp(4));box.addView(message);
         box.addView(coffeeBlock("原作者","joelau（原项目作者）","原作者的收款码，长按保存到相册",R.drawable.coffee_qr,R.raw.coffee_qr_original,"原子岛通知-原作者二维码"));
         box.addView(coffeeBlock("现作者","6I0IM77（当前维护者）","现作者的收款码，长按保存到相册",R.drawable.donate_qr,R.raw.donate_qr_original,"原子岛通知-现作者二维码"));
-        TextView hint=text("长按对应二维码，即可保存到相册",12,secondary,false);hint.setGravity(Gravity.CENTER);hint.setPadding(0,dp(10),0,dp(2));box.addView(hint);
+        TextView hint=text("长按对应二维码，即可保存到相册",13,secondary,false);hint.setGravity(Gravity.CENTER);hint.setPadding(0,dp(10),0,dp(2));box.addView(hint);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.addView(box);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("感谢你的支持").setView(scroll).setPositiveButton("关闭",null).create();dialog.show();styleDialog(dialog);
     }
     private LinearLayout coffeeBlock(String role,String who,String label,int drawable,int raw,String album){
         LinearLayout block=column();block.setPadding(0,dp(16),0,0);
         LinearLayout caption=row();caption.setGravity(Gravity.CENTER);
-        TextView roleView=text(role,12,accent,true);caption.addView(roleView);TextView whoView=text(" · "+who,12,secondary,false);caption.addView(whoView);block.addView(caption);
+        TextView roleView=text(role,13,accent,true);caption.addView(roleView);TextView whoView=text(" · "+who,13,secondary,false);caption.addView(whoView);block.addView(caption);
         ImageView qr=new ImageView(this);qr.setImageResource(drawable);qr.setAdjustViewBounds(true);qr.setMaxHeight(dp(240));qr.setScaleType(ImageView.ScaleType.FIT_CENTER);qr.setContentDescription(label);
         qr.setPadding(0,dp(8),0,0);qr.setOnLongClickListener(v->{saveCoffeeQr(raw,album);return true;});block.addView(qr,new LinearLayout.LayoutParams(-1,-2));
         return block;
@@ -344,12 +356,13 @@ public final class MainActivity extends Activity implements App.Listener {
             runOnUiThread(()->{savingCoffee=false;Toast.makeText(application,message,Toast.LENGTH_LONG).show();});
         });
     }
-    private void styleDialog(AlertDialog dialog){Window window=dialog.getWindow();if(window!=null){window.setBackgroundDrawable(shape(surface,28,0));window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-dp(36),dp(420)),-2);}dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(accent);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(secondary);}
+    private void styleDialog(AlertDialog dialog){Window window=dialog.getWindow();if(window!=null){window.setBackgroundDrawable(shape(surfaceHigh,28,0));window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-dp(36),dp(420)),-2);}dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(accent);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(accent);}
     private LinearLayout column(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
     private LinearLayout row(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
-    private TextView text(String value,int size,int color,boolean bold){TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setTextColor(color);v.setIncludeFontPadding(false);if(bold)v.setTypeface(null,Typeface.BOLD);return v;}
+    private TextView text(String value,int size,int color,boolean bold){TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setTextColor(color);v.setIncludeFontPadding(false);if(bold)v.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));return v;}
     private GradientDrawable shape(int color,int radius,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
-    private Drawable ripple(int color,int radius){return new RippleDrawable(ColorStateList.valueOf(MonetColors.ripple(this,0x24,0x14)),shape(color,radius,0),shape(Color.WHITE,radius,0));}
+    private Drawable ripple(int color,int radius){return new RippleDrawable(ColorStateList.valueOf(MonetColors.stateLayer(this,dark)),shape(color,radius,0),shape(Color.WHITE,radius,0));}
+    private Drawable pill(int fill,int stroke,int radius){return new RippleDrawable(ColorStateList.valueOf(MonetColors.stateLayer(this,dark)),shape(fill,radius,stroke),shape(fill==0?Color.WHITE:fill,radius,0));}
     private View glyphView(String name,int color,int size){
         ImageView view=new ImageView(this);
         if("express".equals(name)){
@@ -366,11 +379,11 @@ public final class MainActivity extends Activity implements App.Listener {
     /** Small line icons drawn locally; no downloaded icon font or UI dependency. */
     private static final class UiGlyph extends Drawable {
         private final String name;private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);private final int size;
-        UiGlyph(String name,int color,int size){this.name=name;this.size=size;paint.setColor(color);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.7f);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);setBounds(0,0,size,size);}
+        UiGlyph(String name,int color,int size){this.name=name;this.size=size;paint.setColor(color);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2.0f);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);setBounds(0,0,size,size);}
         @Override public void draw(Canvas canvas){
             Rect b=getBounds();int save=canvas.save();canvas.translate(b.left,b.top);canvas.scale(b.width()/24f,b.height()/24f);Path p=new Path();
             switch(name){
-                case "apps"->{for(int y:new int[]{4,14})for(int x:new int[]{4,14})canvas.drawRoundRect(x,y,x+6,y+6,1.5f,1.5f,paint);}
+                case "apps"->{for(int y:new int[]{4,14})for(int x:new int[]{4,14})canvas.drawRoundRect(x,y,x+6,y+6,2f,2f,paint);}
                 case "count"->{canvas.drawRoundRect(3,5,21,19,4,4,paint);canvas.drawLine(8,10,16,10,paint);canvas.drawLine(8,14,12,14,paint);}
                 case "avatar"->{canvas.drawRoundRect(3,3,21,21,5,5,paint);canvas.drawCircle(12,9,3,paint);canvas.drawArc(6,13,18,23,200,140,false,paint);}
                 case "sender"->{canvas.drawCircle(8,8,3,paint);canvas.drawArc(2,13,14,23,190,160,false,paint);canvas.drawLine(16,8,22,8,paint);canvas.drawLine(16,13,22,13,paint);canvas.drawLine(16,18,20,18,paint);}
