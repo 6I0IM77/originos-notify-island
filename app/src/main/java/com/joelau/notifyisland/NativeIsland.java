@@ -700,7 +700,8 @@ final class NativeIsland {
         LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->nativeDimension(capsuleHeight,container),left,e.pkg,leftText,right,portrait,style,
                 pickup?null:(host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null),
                 ()->!left&&otherIslandActivity()?officialHalfWidth(capsule,container):0,
-                pickup?IslandIcons.pickupDrawable(ctx,courier,e.pkg):null);
+                pickup?IslandIcons.pickupDrawable(ctx,courier,e.pkg):null,
+                host.prefs.getBoolean("wide",false));
         if(left)capsuleIcon=new java.lang.ref.WeakReference<>((IslandIconView)row.getChildAt(0));
         lastCapsule.put(left,new java.lang.ref.WeakReference<>(capsule));
         final boolean isLeft=left;
@@ -778,8 +779,9 @@ final class NativeIsland {
         int height=nativeDimension(capsuleHeight,container),cutout=nativeDimension(centerCutout,container);
         Integer unread=host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null;
         boolean wide=host.prefs.getBoolean("wide",false);
-        int width=MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,sender(e),rightText(e),displayMode(),unread,wide,left);
-        if(!halfWidthLogged){halfWidthLogged=true;host.module.info("Width basis left="+left+" screen="+screen+" cutout="+cutout+" height="+height+" mode="+displayMode()+" unread="+unread+" wide="+wide+" supplier="+width+" title=\""+sender(e)+"\" body=\""+rightText(e)+"\"");}
+        int fixedWidth=MessageViews.clampFixedWidth(host.prefs.getInt("wide_width",MessageViews.DEFAULT_FIXED_WIDTH));
+        int width=MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,sender(e),rightText(e),displayMode(),unread,wide,left,fixedWidth);
+        if(!halfWidthLogged){halfWidthLogged=true;host.module.info("Width basis left="+left+" screen="+screen+" cutout="+cutout+" height="+height+" mode="+displayMode()+" unread="+unread+" wide="+wide+" fixedWidth="+fixedWidth+" supplier="+width+" title=\""+sender(e)+"\" body=\""+rightText(e)+"\"");}
         return width;
     }
     private String sender(EntryStore.Entry<Intent> e){String s=e.payload.getStringExtra("title");return s==null||s.isEmpty()?e.payload.getStringExtra("label"):s;}

@@ -39,13 +39,14 @@ final class IslandHost {
             if(!"reload".equals(op)&&!"apply".equals(op))return;
             try{
                 String left=i.getStringExtra("left"),right=i.getStringExtra("right");
-                if(i.hasExtra("custom_bg"))prefs.edit().putBoolean("custom_bg",i.getBooleanExtra("custom_bg",false)).apply();
+                android.content.SharedPreferences.Editor editor=prefs.edit();
+                if(i.hasExtra("custom_bg"))editor.putBoolean("custom_bg",i.getBooleanExtra("custom_bg",false));
+                if(i.hasExtra("wide_width"))editor.putInt("wide_width",MessageViews.clampFixedWidth(i.getIntExtra("wide_width",MessageViews.DEFAULT_FIXED_WIDTH)));
                 if(left!=null||right!=null){
-                    android.content.SharedPreferences.Editor editor=prefs.edit();
                     if(left!=null)editor.putString(MessageDisplay.LEFT_PREF,left);
                     if(right!=null)editor.putString(MessageDisplay.RIGHT_PREF,right);
-                    editor.apply();
                 }
+                editor.apply();
                 module.info("Settings "+op+" requested");
                 if(nativeIsland!=null)nativeIsland.refreshAppearance();
                 EntryStore.Entry<Intent> current=store.active();

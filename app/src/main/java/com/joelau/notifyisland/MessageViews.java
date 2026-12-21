@@ -33,6 +33,15 @@ final class MessageViews {
     static LinearLayout half(Context context,IntSupplier width,IntSupplier heightSource,boolean left,String pkg,
             String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread,
             java.util.function.IntSupplier hardCap,Drawable glyph)throws Exception{
+        return half(context,width,heightSource,left,pkg,sender,right,portrait,mode,unread,hardCap,glyph,false);
+    }
+    /**
+     * @param fixed when true, keep the half width chosen by the fixed-length slider instead of
+     *              shrinking to or growing past the measured children. Longer text scrolls inside.
+     */
+    static LinearLayout half(Context context,IntSupplier width,IntSupplier heightSource,boolean left,String pkg,
+            String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread,
+            java.util.function.IntSupplier hardCap,Drawable glyph,boolean fixed)throws Exception{
         int height=heightSource.getAsInt();
         int edge=Math.round(height*.30f),gap=Math.round(height*.12f);
         final boolean badge=!left&&unread!=null;
@@ -63,14 +72,14 @@ final class MessageViews {
                     needed+=(i==0?0:spacing)+cw;
                     kids.append('[').append(child.getClass().getSimpleName()).append(" mw=").append(child.getMeasuredWidth()).append(" req=").append(cw).append(']');
                 }
-                if(needed<w){
+                if(!fixed&&needed<w){
                     // The supplier estimate can overshoot a short row (e.g. a fixed wide
                     // capsule left on): never leave dead black space inside the pill, shrink
                     // to what the children actually need while keeping the island height.
                     w=Math.max(h,needed);
                     super.onMeasure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));
                 }
-                if(needed>w&&MeasureSpec.getMode(widthSpec)!=MeasureSpec.UNSPECIFIED){
+                if(!fixed&&needed>w&&MeasureSpec.getMode(widthSpec)!=MeasureSpec.UNSPECIFIED){
                     // The parent only knows the native island max width, which reaches across
                     // the status bar. Never grow past our own ceiling: past it the text scrolls
                     // instead, so the clock and the battery/wifi cluster stay uncovered.
@@ -87,7 +96,7 @@ final class MessageViews {
                     if(child instanceof TextSlot slot)slot.schedule();
                 }
                 String size="mode="+MeasureSpec.getMode(widthSpec)+" spec="+MeasureSpec.getSize(widthSpec)
-                        +" supplier="+width.getAsInt()+" hard="+hardCap.getAsInt()+" needed="+needed+" w="+w+" h="+h+" measured="+getMeasuredWidth()
+                        +" supplier="+width.getAsInt()+" hard="+hardCap.getAsInt()+" needed="+needed+" w="+w+" h="+h+" fixed="+fixed+" measured="+getMeasuredWidth()
                         +" text=\""+right+"\" kids="+kids;
                 if(!size.equals(LAST_HALF_SIZE.get(String.valueOf(left)))){
                     LAST_HALF_SIZE.put(String.valueOf(left),size);
@@ -148,6 +157,8 @@ final class MessageViews {
         private final String loopPrefix;
         private MarqueeRunner runner;
         private boolean bothEdges;
+        /** True only when the raw text is actually wider than the slot it is drawn in. */
+        private boolean clipped;
         TextSlot(Context context,String value,int height){
             super(context);
             raw=value==null?"":value;
@@ -187,14 +198,20 @@ final class MessageViews {
             return Math.max(0,Math.round(period));
         }
         @Override protected float getLeftFadingEdgeStrength(){
-            return bothEdges?1f:super.getLeftFadingEdgeStrength();
+            if(bothEdges)return 1f;
+            return clipped?super.getLeftFadingEdgeStrength():0f;
         }
         @Override protected float getRightFadingEdgeStrength(){
-            return bothEdges?1f:super.getRightFadingEdgeStrength();
+            if(bothEdges)return 1f;
+            return clipped?super.getRightFadingEdgeStrength():0f;
         }
         void schedule(){
             int viewW=getMeasuredWidth();
             float desired=rawWidth();
+            // The TextView always holds raw+gap+raw for the seamless loop, so even a short
+            // label can exceed its own slot in layout width. Only fade when the raw label is
+            // genuinely clipped; otherwise a short name would fade out for no reason.
+            clipped=viewW>0&&desired>viewW;
             if(viewW<=0||desired<=viewW){
                 if(runner!=null){runner.stop();runner=null;}
                 setBothEdges(false);
@@ -279,11 +296,23 @@ final class MessageViews {
      * screen free on each side so the clock and the battery/wifi cluster are never touched.
      */
     private static final float MAX_ISLAND_RATIO=756f;
+    /** Fixed-length slider range, in 1260px-baseline units: 29% (shortest) to 60% (longest). */
+    static final int DEFAULT_FIXED_WIDTH=476;
+    static final int MIN_FIXED_WIDTH=360;
+    static final int FIXED_WIDTH_STEP=4;
+    static final int MAX_FIXED_WIDTH=756;
+    static int clampFixedWidth(int value){
+        int clamped=Math.max(MIN_FIXED_WIDTH,Math.min(MAX_FIXED_WIDTH,value));
+        return MIN_FIXED_WIDTH+Math.round((clamped-MIN_FIXED_WIDTH)/(float)FIXED_WIDTH_STEP)*FIXED_WIDTH_STEP;
+    }
     static int halfWidth(int screen,int cutout,int height,boolean wide){
         return Math.max(height,Math.round(screen*(wide?MAX_ISLAND_RATIO:588f)/1260f-cutout)/2);
     }
     static int fixedIslandWidth(int screen,int cutout,int height){
-        return Math.max(height,Math.round(screen*MUSIC_ISLAND_RATIO/1260f-cutout)/2);
+        return fixedIslandWidth(screen,cutout,height,DEFAULT_FIXED_WIDTH);
+    }
+    static int fixedIslandWidth(int screen,int cutout,int height,int baseline){
+        return Math.max(height,Math.round(screen*clampFixedWidth(baseline)/1260f-cutout)/2);
     }
     /**
      * Hard per-side ceiling for the collapsed capsule: half of MAX_ISLAND_RATIO, i.e. the whole
@@ -299,10 +328,14 @@ final class MessageViews {
     }
     static int adaptiveHalfWidth(Context context,int screen,int cutout,int height,String sender,String right,
             MessageDisplay mode,Integer unread,boolean wide,boolean left){
+        return adaptiveHalfWidth(context,screen,cutout,height,sender,right,mode,unread,wide,left,DEFAULT_FIXED_WIDTH);
+    }
+    static int adaptiveHalfWidth(Context context,int screen,int cutout,int height,String sender,String right,
+            MessageDisplay mode,Integer unread,boolean wide,boolean left,int fixedWidth){
         int maximum=halfWidth(screen,cutout,height,true);
         // The saved wide switch now means a fixed expanded capsule. Otherwise each half
         // adapts to its own content under the same ceiling.
-        if(wide)return fixedIslandWidth(screen,cutout,height);
+        if(wide)return fixedIslandWidth(screen,cutout,height,fixedWidth);
         int edge=Math.round(height*.30f),gap=Math.round(height*.12f),icon=Math.round(height*.60f);
         // The badge sits closer to the capsule edge than a plain text row does.
         int badgeEdge=Math.round(height*.24f);

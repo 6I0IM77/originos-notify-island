@@ -59,7 +59,7 @@ public final class MainActivity extends Activity implements App.Listener {
             SharedPreferences remote=s.getRemotePreferences(Wire.PREFS);
             if(!remote.contains("initialized")){
                 remote.edit().putBoolean("enabled",prefs.getBoolean("enabled",true)).putBoolean("show_count",prefs.getBoolean("show_count",true))
-                    .putBoolean("wide",prefs.getBoolean("wide",false)).putBoolean("permanent",prefs.getBoolean("permanent",false))
+                    .putBoolean("wide",prefs.getBoolean("wide",false)).putInt("wide_width",wideWidth()).putBoolean("permanent",prefs.getBoolean("permanent",false))
                     .putString(MessageDisplay.LEFT_PREF,displayMode().avatarLeft?MessageDisplay.LEFT_AVATAR:MessageDisplay.LEFT_ICON)
                     .putString(MessageDisplay.RIGHT_PREF,displayMode().contentRight?MessageDisplay.RIGHT_CONTENT:MessageDisplay.RIGHT_NAME)
                     .putBoolean("call_island",prefs.getBoolean("call_island",true))
@@ -130,7 +130,20 @@ public final class MainActivity extends Activity implements App.Listener {
                 i->{rightIndex=i;applyDisplay(leftIndex==0?MessageDisplay.LEFT_AVATAR:MessageDisplay.LEFT_ICON,i==0?MessageDisplay.RIGHT_NAME:MessageDisplay.RIGHT_CONTENT);});
         divider(display,72);
         addSwitch(display,"count","show_count","未读数量","在消息岛右侧显示消息数量",true);divider(display,72);
-        addSwitch(display,"wide","wide","固定原子岛长度","使用固定的胶囊尺寸，关闭后按内容自动适应；超出可用宽度的文字滚动显示",false);
+        LinearLayout wideRow=settingRow(display,"wide","固定原子岛长度","使用固定的胶囊尺寸，关闭后按内容自动适应；超出可用宽度的文字滚动显示");
+        Switch wideSwitch=toggle("固定原子岛长度",prefs.getBoolean("wide",false));wideRow.addView(wideSwitch);
+        LinearLayout lengthBlock=column();lengthBlock.setPadding(dp(18),dp(4),dp(18),dp(16));display.addView(lengthBlock);
+        LinearLayout lengthHead=row();lengthHead.addView(text("原子岛长度",16,foreground,true),new LinearLayout.LayoutParams(0,-2,1));
+        TextView lengthLabel=text("",13,onSecondaryContainer,true);lengthLabel.setPadding(dp(12),dp(6),dp(12),dp(6));lengthLabel.setBackground(shape(secondaryContainer,14,0));lengthHead.addView(lengthLabel);lengthBlock.addView(lengthHead);
+        SeekBar length=new SeekBar(this);length.setMax((MessageViews.MAX_FIXED_WIDTH-MessageViews.MIN_FIXED_WIDTH)/MessageViews.FIXED_WIDTH_STEP);
+        length.setProgress((wideWidth()-MessageViews.MIN_FIXED_WIDTH)/MessageViews.FIXED_WIDTH_STEP);
+        length.setProgressTintList(ColorStateList.valueOf(accent));length.setThumbTintList(ColorStateList.valueOf(accent));length.setProgressBackgroundTintList(ColorStateList.valueOf(surfaceHighest));length.setContentDescription("原子岛长度，29% 至 60%");
+        LinearLayout.LayoutParams lengthParams=new LinearLayout.LayoutParams(-1,dp(48));lengthParams.topMargin=dp(6);lengthBlock.addView(length,lengthParams);
+        lengthLabel.setText(fixedWidthPercent(length.getProgress())+"%");
+        LinearLayout lengthEnds=row();lengthEnds.addView(text("29%（最短）",12,secondary,false),new LinearLayout.LayoutParams(0,-2,1));lengthEnds.addView(text("60%（最长）",12,secondary,false));lengthBlock.addView(lengthEnds);
+        lengthBlock.setVisibility(wideSwitch.isChecked()?View.VISIBLE:View.GONE);
+        length.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int n,boolean user){lengthLabel.setText(fixedWidthPercent(n)+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){prefs.edit().putInt("wide_width",MessageViews.MIN_FIXED_WIDTH+s.getProgress()*MessageViews.FIXED_WIDTH_STEP).apply();reload();}});
+        wideSwitch.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean("wide",checked).apply();lengthBlock.setVisibility(checked?View.VISIBLE:View.GONE);reload();});wideRow.setOnClickListener(v->wideSwitch.toggle());
 
         section("消息岛 · 外观","原子岛的背景由谁绘制");
         LinearLayout backgroundPanel=panel();
@@ -309,15 +322,21 @@ public final class MainActivity extends Activity implements App.Listener {
             sendBroadcast(new Intent(Wire.RELOAD).setPackage(Wire.SYSUI).putExtra("op","reload")
                 .putExtra("left",style.avatarLeft?MessageDisplay.LEFT_AVATAR:MessageDisplay.LEFT_ICON)
                 .putExtra("right",style.contentRight?MessageDisplay.RIGHT_CONTENT:MessageDisplay.RIGHT_NAME)
-                .putExtra("custom_bg",prefs.getBoolean("custom_bg",false)));
+                .putExtra("custom_bg",prefs.getBoolean("custom_bg",false))
+                .putExtra("wide_width",wideWidth()));
         }catch(Throwable ignored){}
+    }
+    private int wideWidth(){return MessageViews.clampFixedWidth(prefs.getInt("wide_width",MessageViews.DEFAULT_FIXED_WIDTH));}
+    private static int fixedWidthPercent(int progress){
+        int width=MessageViews.MIN_FIXED_WIDTH+progress*MessageViews.FIXED_WIDTH_STEP;
+        return Math.round(100f*width/1260f);
     }
     /** 显示样式改动：带上新值并让模块重建当前岛，立即可见。 */
     private void applyDisplay(String left,String right){
         try{
             prefs.edit().putString(MessageDisplay.LEFT_PREF,left).putString(MessageDisplay.RIGHT_PREF,right).apply();
             sendBroadcast(new Intent(Wire.RELOAD).setPackage(Wire.SYSUI).putExtra("op","apply")
-                    .putExtra("left",left).putExtra("right",right));
+                    .putExtra("left",left).putExtra("right",right).putExtra("wide_width",wideWidth()));
         }catch(Throwable ignored){}
     }
     private void updateTimer(){if(time!=null){boolean enabled=!prefs.getBoolean("permanent",false);time.setEnabled(enabled);timer.setAlpha(enabled?1:.42f);}}
