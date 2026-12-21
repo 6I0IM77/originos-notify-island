@@ -119,10 +119,11 @@ final class MessageViews {
         row.setContentDescription(sender+"，"+right);return row;
     }
 
-    // Looping scroller driven by the TextView's own scrollX. A vsync-aligned
-    // ValueAnimator pans 0->end after a 1s dwell, holds briefly at the end, then
-    // jumps back to 0 and repeats for as long as the island half stays visible.
-    // Horizontal fading edges supply the soft clip at both sides.
+    // Continuous ticker scroller. The text is laid out twice with a fixed gap, so
+    // the second copy enters from the right exactly as the first leaves on the
+    // left. scrollX runs 0..period and wraps modulo period, where the frame is
+    // identical: there is no pause, reverse or visible jump at the seam. Both
+    // fading edges stay active while scrolling so the soft clip is stable.
     private static final long MARQUEE_DWELL_MS=1000L;
     private static final float MARQUEE_PX_PER_SEC=90f;
     /** Island text is capped to whole characters; anything longer scrolls within this limit. */
@@ -139,12 +140,19 @@ final class MessageViews {
         return value.substring(0,cut);
     }
 
-    /** A single plain scrolling text view; the runner pans scrollX, never the text layer. */
+    /** A single plain scrolling text view; the runner pans scrollX across a repeated text. */
     static final class TextSlot extends TextView {
+        /** Full-width gap between the two copies in the seamless loop. */
+        private static final String LOOP_GAP="\u3000\u3000\u3000\u3000";
+        private final String raw;
+        private final String loopPrefix;
         private MarqueeRunner runner;
+        private boolean bothEdges;
         TextSlot(Context context,String value,int height){
             super(context);
-            setText(value);setTextColor(Color.WHITE);
+            raw=value==null?"":value;
+            loopPrefix=raw+LOOP_GAP;
+            setText(loopPrefix+raw);setTextColor(Color.WHITE);
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.40f);
             setIncludeFontPadding(false);setSingleLine(true);
             setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
@@ -155,15 +163,41 @@ final class MessageViews {
             setFadingEdgeLength(Math.max(1,Math.round(getResources().getDisplayMetrics().density*8f)));
         }
         void setTextSize(int h){setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,h*.40f);}
+        private float rawWidth(){
+            return android.text.Layout.getDesiredWidth(raw,getPaint());
+        }
         /** Exact room this line needs, including a small rounding allowance. */
         int requiredWidth(){
-            return (int)Math.ceil(android.text.Layout.getDesiredWidth(getText(),getPaint()))+TEXT_SLACK_PX;
+            return (int)Math.ceil(rawWidth())+TEXT_SLACK_PX;
+        }
+        void setBothEdges(boolean value){
+            if(bothEdges!=value){bothEdges=value;invalidate();}
+        }
+        /** Scroll distance of one full copy (text + gap); wrapping modulo this is invisible. */
+        int loopPeriod(){
+            android.text.Layout layout=getLayout();
+            float period=0f;
+            if(layout!=null){
+                int secondCopy=loopPrefix.length();
+                if(layout.getLineStart(0)<=secondCopy&&secondCopy<layout.getLineEnd(0)){
+                    period=layout.getPrimaryHorizontal(secondCopy);
+                }
+            }
+            if(period<=0)period=android.text.Layout.getDesiredWidth(loopPrefix,getPaint());
+            return Math.max(0,Math.round(period));
+        }
+        @Override protected float getLeftFadingEdgeStrength(){
+            return bothEdges?1f:super.getLeftFadingEdgeStrength();
+        }
+        @Override protected float getRightFadingEdgeStrength(){
+            return bothEdges?1f:super.getRightFadingEdgeStrength();
         }
         void schedule(){
             int viewW=getMeasuredWidth();
-            float desired=android.text.Layout.getDesiredWidth(getText(),getPaint());
+            float desired=rawWidth();
             if(viewW<=0||desired<=viewW){
                 if(runner!=null){runner.stop();runner=null;}
+                setBothEdges(false);
                 setScrollX(0);return;
             }
             if(runner==null)runner=new MarqueeRunner(this);
@@ -184,7 +218,7 @@ final class MessageViews {
     private static final class MarqueeRunner implements Runnable{
         private final TextSlot slot;
         private ValueAnimator animator;
-        private int phase,max,activeWidth=-1; // 0 dwell at start, 1 scrolling, 2 dwell at end
+        private int activeWidth=-1;
         private boolean active;
         MarqueeRunner(TextSlot slot){this.slot=slot;}
         void begin(int width){
@@ -192,13 +226,15 @@ final class MessageViews {
             // running cycle instead of cancelling and restarting it from zero.
             if(active&&activeWidth==width)return;
             cancel();
-            active=true;activeWidth=width;phase=0;
+            active=true;activeWidth=width;
+            slot.setBothEdges(false);
             slot.setScrollX(0);
             post(MARQUEE_DWELL_MS);
         }
         void stop(){
             active=false;activeWidth=-1;
             cancel();
+            slot.setBothEdges(false);
             slot.setScrollX(0);
         }
         private void cancel(){
@@ -207,22 +243,14 @@ final class MessageViews {
             slot.removeCallbacks(this);
         }
         private void post(long delay){slot.removeCallbacks(this);slot.postDelayed(this,delay);}
-        private int resolveMax(){
-            int viewW=slot.getWidth();
-            if(viewW<=0)return 0;
-            android.text.Layout layout=slot.getLayout();
-            float content=layout!=null?layout.getLineWidth(0):android.text.Layout.getDesiredWidth(slot.getText(),slot.getPaint());
-            return Math.max(0,Math.round(content)-viewW);
-        }
         @Override public void run(){
             if(!active)return;
             if(!slot.isAttachedToWindow()){post(100);return;}
-            max=resolveMax();
-            if(max<=0){slot.setScrollX(0);phase=2;slot.removeCallbacks(this);return;}
-            if(phase==2)slot.setScrollX(0); // end dwell finished: loop from the beginning
-            phase=1;
-            long duration=Math.round(max*1000L/MARQUEE_PX_PER_SEC);
-            ValueAnimator a=ValueAnimator.ofInt(0,max);
+            int period=slot.loopPeriod();
+            if(period<=0){slot.setScrollX(0);post(100);return;}
+            slot.setBothEdges(true);
+            long duration=Math.max(1L,Math.round(period*1000L/MARQUEE_PX_PER_SEC));
+            ValueAnimator a=ValueAnimator.ofInt(0,period);
             animator=a;
             a.setDuration(duration);
             a.setInterpolator(new LinearInterpolator());
@@ -231,9 +259,11 @@ final class MessageViews {
                 @Override public void onAnimationEnd(android.animation.Animator an){
                     if(!active||animator!=an)return;
                     animator=null;
-                    phase=2;
-                    slot.setScrollX(max);
-                    post(MARQUEE_DWELL_MS);
+                    // At scrollX=period the second copy sits exactly where the first
+                    // started, so resetting to 0 is frame-identical and the next pass
+                    // can begin immediately without a pause or visible jump.
+                    slot.setScrollX(0);
+                    run();
                 }
             });
             a.start();
