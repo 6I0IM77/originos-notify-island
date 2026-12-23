@@ -3,13 +3,9 @@ package com.joelau.notifyisland;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
 import android.text.TextUtils;
 import android.view.*;
 import android.view.animation.LinearInterpolator;
@@ -132,10 +128,10 @@ final class MessageViews {
         row.setContentDescription(sender+"，"+right);return row;
     }
 
-    // Continuous ticker scroller. The text is laid out twice with a gap equal to
-    // half the visible slot width, so when the first copy's tail reaches the
-    // middle of the slot, the second copy's first glyph is already at the right
-    // edge and begins entering. scrollX runs 0..period and wraps modulo period,
+    // Continuous ticker scroller. The text is laid out twice with the same
+    // two-character gap used by the official island ticker, so the next copy is
+    // already visibly entering from the right while the first copy's tail is at
+    // the middle of the slot. scrollX runs 0..period and wraps modulo period,
     // where the frame is identical: no pause, reverse or visible jump at the seam.
     // Both fading edges stay active while scrolling so the soft clip is stable.
     private static final long MARQUEE_DWELL_MS=1000L;
@@ -156,19 +152,10 @@ final class MessageViews {
 
     /** A single plain scrolling text view; the runner pans scrollX across a repeated text. */
     static final class TextSlot extends TextView {
-        /** Blank replacement span that sets the exact pixel gap between the two copies. */
-        private static final class GapSpan extends android.text.style.ReplacementSpan {
-            final int width;
-            GapSpan(int width){this.width=width;}
-            @Override public int getSize(Paint paint,CharSequence text,int start,int end,Paint.FontMetricsInt fm){
-                return width;
-            }
-            @Override public void draw(Canvas canvas,CharSequence text,int start,int end,float x,int top,int y,int bottom,Paint paint){}
-        }
+        /** Two full-width spaces: the official island ticker's spacing between segments. */
+        private static final String LOOP_GAP="\u3000\u3000";
         private final String raw;
-        private final int secondCopyIndex;
-        private final float halfWidthRatio=0.5f;
-        private int gapWidth=-1;
+        private final String loopPrefix;
         private MarqueeRunner runner;
         private boolean bothEdges;
         /** True only when the raw text is actually wider than the slot it is drawn in. */
@@ -176,10 +163,8 @@ final class MessageViews {
         TextSlot(Context context,String value,int height){
             super(context);
             raw=value==null?"":value;
-            // One placeholder char is replaced by GapSpan; its width is set from the
-            // measured slot width in schedule().
-            secondCopyIndex=raw.length()+1;
-            setText(loopText(0));setTextColor(Color.WHITE);
+            loopPrefix=raw+LOOP_GAP;
+            setText(loopPrefix+raw);setTextColor(Color.WHITE);
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.40f);
             setIncludeFontPadding(false);setSingleLine(true);
             setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
@@ -188,12 +173,6 @@ final class MessageViews {
             // whichever horizontal edge has hidden content instead of ending in a hard cut.
             setHorizontalFadingEdgeEnabled(true);
             setFadingEdgeLength(Math.max(1,Math.round(getResources().getDisplayMetrics().density*8f)));
-        }
-        private CharSequence loopText(int gap){
-            SpannableStringBuilder text=new SpannableStringBuilder();
-            text.append(raw).append(' ').append(raw);
-            text.setSpan(new GapSpan(gap),raw.length(),secondCopyIndex,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            return text;
         }
         void setTextSize(int h){setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,h*.40f);}
         private float rawWidth(){
@@ -211,11 +190,12 @@ final class MessageViews {
             android.text.Layout layout=getLayout();
             float period=0f;
             if(layout!=null){
-                if(layout.getLineStart(0)<=secondCopyIndex&&secondCopyIndex<layout.getLineEnd(0)){
-                    period=layout.getPrimaryHorizontal(secondCopyIndex);
+                int secondCopy=loopPrefix.length();
+                if(layout.getLineStart(0)<=secondCopy&&secondCopy<layout.getLineEnd(0)){
+                    period=layout.getPrimaryHorizontal(secondCopy);
                 }
             }
-            if(period<=0)period=rawWidth()+Math.max(0,gapWidth);
+            if(period<=0)period=android.text.Layout.getDesiredWidth(loopPrefix,getPaint());
             return Math.max(0,Math.round(period));
         }
         @Override protected float getLeftFadingEdgeStrength(){
@@ -237,13 +217,6 @@ final class MessageViews {
                 if(runner!=null){runner.stop();runner=null;}
                 setBothEdges(false);
                 setScrollX(0);return;
-            }
-            // Gap = half the visible slot: as the leading copy's tail crosses the middle
-            // of the slot, the next copy begins entering from the right edge.
-            int wantedGap=Math.max(1,Math.round(viewW*halfWidthRatio));
-            if(wantedGap!=gapWidth){
-                gapWidth=wantedGap;
-                setText(loopText(gapWidth));
             }
             if(runner==null)runner=new MarqueeRunner(this);
             runner.begin(viewW);
