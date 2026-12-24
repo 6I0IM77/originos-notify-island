@@ -81,9 +81,15 @@ final class MessageViews {
         LinearLayout row=new LinearLayout(context){
             @Override protected void onMeasure(int widthSpec,int heightSpec){
                 int h=Math.max(1,heightSource.getAsInt());
-                if(MeasureSpec.getMode(heightSpec)!=MeasureSpec.UNSPECIFIED)h=Math.min(h,MeasureSpec.getSize(heightSpec));
+                // On the very first pass the native capsule can hand us a 0px EXACTLY spec before
+                // its own layout exists. Clamping to that 0 collapsed the row to 0x0, which made
+                // the island's calculated bounds just the cutout circle until the shade relaid
+                // it out. Ignore an empty spec and measure with the real capsule height instead.
+                if(MeasureSpec.getMode(heightSpec)!=MeasureSpec.UNSPECIFIED&&MeasureSpec.getSize(heightSpec)>0)
+                    h=Math.min(h,MeasureSpec.getSize(heightSpec));
                 int w=Math.max(1,width.getAsInt());
-                if(MeasureSpec.getMode(widthSpec)!=MeasureSpec.UNSPECIFIED)w=Math.min(w,MeasureSpec.getSize(widthSpec));
+                if(MeasureSpec.getMode(widthSpec)!=MeasureSpec.UNSPECIFIED&&MeasureSpec.getSize(widthSpec)>0)
+                    w=Math.min(w,MeasureSpec.getSize(widthSpec));
                 w=Math.min(w,sideCeiling(context,h));
                 int padding=Math.round(h*(badge?.24f:.30f)),spacing=Math.round(h*.12f);
                 setPadding(left?padding:0,0,left?0:padding,0);

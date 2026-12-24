@@ -31,6 +31,18 @@ final class IslandHost {
         String percentText(){return indeterminate?"下载中":percent()+"%";}
     }
     private final LinkedHashMap<String,DownloadTask> downloads=new LinkedHashMap<>();
+    // A downloading notification can briefly drop out of the active list between progress
+    // updates. Removing the island on that single miss makes the native window tear down and
+    // recreate mid-expansion, leaving it stuck at cutout size until another window transition.
+    // Keep the island for a short grace period and cancel the removal if the same key returns.
+    private static final long DOWNLOAD_REMOVE_GRACE_MS=2500L;
+    private final java.util.Map<String,Runnable> pendingDownloadRemovals=new java.util.HashMap<>();
+    // The native island controller needs a quiet gap after deleting an island before it can
+    // build content for the next one; a notify sent in the same burst leaves the new pill with
+    // 0-wide content views (cutout-sized) until a window transition. Never show a download
+    // island until the previous native removal has had time to settle.
+    private static final long NATIVE_SHOW_SETTLE_MS=500L;
+    private Runnable pendingDownloadShow;
     private String downloadVisibleKey,downloadDismissedKey;
     private EntryStore.Entry<Intent> downloadEntry;
     private long downloadSeq;
@@ -194,15 +206,15 @@ final class IslandHost {
         if(failed)return;
         String key=i.getStringExtra("key");if(key==null||key.length()>1024)return;
         if("remove".equals(i.getStringExtra("op"))){
-            DownloadTask goneDownload=downloads.remove(key);
-            boolean downloadKey=key.equals(downloadDismissedKey);
-            if(downloadKey)downloadDismissedKey=null;
-            if(goneDownload!=null||downloadKey||key.equals(downloadVisibleKey)){
-                if(key.equals(downloadVisibleKey)){
-                    try{nativeIsland.remove(key);}catch(Throwable t){module.error("Remove download island",t);}
-                    downloadVisibleKey=null;downloadEntry=null;
-                    restoreAfterDownload();
-                }
+            if(downloads.containsKey(key)||key.equals(downloadVisibleKey)||key.equals(downloadDismissedKey)){
+                Runnable old=pendingDownloadRemovals.remove(key);
+                if(old!=null)main.removeCallbacks(old);
+                Runnable removal=new Runnable(){public void run(){
+                    pendingDownloadRemovals.remove(key);
+                    removeDownloadNow(key);
+                }};
+                pendingDownloadRemovals.put(key,removal);
+                main.postDelayed(removal,DOWNLOAD_REMOVE_GRACE_MS);
                 return;
             }
             EntryStore.Entry<Intent> gone=store.get(key);
@@ -252,9 +264,21 @@ final class IslandHost {
         }
         show(e);
     }
+    private void removeDownloadNow(String key){
+        DownloadTask goneDownload=downloads.remove(key);
+        boolean downloadKey=key.equals(downloadDismissedKey);
+        if(downloadKey)downloadDismissedKey=null;
+        if(key.equals(downloadVisibleKey)){
+            try{nativeIsland.remove(key);}catch(Throwable t){module.error("Remove download island",t);}
+            downloadVisibleKey=null;downloadEntry=null;
+            restoreAfterDownload();
+        }
+    }
     private void onDownloadPosted(Intent i){
         String key=i.getStringExtra("key"),pkg=i.getStringExtra("package");
         if(key==null||key.length()>1024||pkg==null)return;
+        Runnable pendingRemoval=pendingDownloadRemovals.remove(key);
+        if(pendingRemoval!=null)main.removeCallbacks(pendingRemoval);
         String title=i.getStringExtra("title");if(title==null||title.isEmpty())title=i.getStringExtra("label");
         if(title==null)title="";
         String label=i.getStringExtra("label");if(label==null||label.isEmpty())label=pkg;
@@ -265,7 +289,7 @@ final class IslandHost {
         DownloadTask task=new DownloadTask(key,pkg,title,label,targetPkg,i.getIntExtra("progress",0),i.getIntExtra("progress_max",0),
                 i.getBooleanExtra("progress_indeterminate",false),i.getParcelableExtra("click"),i.getIntExtra("user",0),i.getLongExtra("postTime",0L));
         downloads.put(key,task);
-        if(key.equals(downloadDismissedKey))return;
+                if(key.equals(downloadDismissedKey))return;
         if(downloadVisibleKey==null){showDownload(task);return;}
         if(downloadVisibleKey.equals(key)){
             // A later progress tick may bring the real filename/target app; rebuild then.
@@ -278,7 +302,7 @@ final class IslandHost {
         if(fresh)showDownload(task);
     }
     private void showDownload(DownloadTask task){
-        try{
+                try{
             if(visibleKey!=null){try{nativeIsland.remove(visibleKey);}catch(Throwable t){module.error("Remove message for download",t);}visibleKey=null;}
             ++alarmVersion;
             Intent payload=new Intent();
@@ -291,10 +315,25 @@ final class IslandHost {
             long generation=++downloadSeq;
             EntryStore.Entry<Intent> entry=new EntryStore.Entry<>(task.key,task.pkg,"download:"+task.key,
                     "download:"+generation,0,payload,generation,SystemClock.elapsedRealtime(),false);
-            nativeIsland.show(entry,0);
             downloadVisibleKey=task.key;downloadEntry=entry;
             downloadStyleApplied=prefs.getString("download_style","ring");
-            module.info("Download island pkg="+task.pkg+" progress="+task.percentText()+" title=\""+task.title+"\"");
+            if(pendingDownloadShow!=null){main.removeCallbacks(pendingDownloadShow);pendingDownloadShow=null;}
+            long wait=nativeIsland==null?0L:Math.max(0L,NATIVE_SHOW_SETTLE_MS-nativeIsland.quietSinceRemove());
+            Runnable show=()->{
+                pendingDownloadShow=null;
+                if(downloadEntry!=entry||!task.key.equals(downloadVisibleKey))return;
+                try{
+                    DownloadTask latest=downloads.get(task.key);
+                    if(latest!=null){
+                        entry.payload.putExtra("progress",latest.progress).putExtra("progress_max",latest.max)
+                                .putExtra("progress_indeterminate",latest.indeterminate);
+                    }
+                    nativeIsland.show(entry,0);
+                }catch(Throwable t){module.error("Show download island",t);}
+            };
+            if(wait>0L){pendingDownloadShow=show;main.postDelayed(show,wait);}
+            else show.run();
+            module.info("Download island pkg="+task.pkg+" progress="+task.percentText()+" title=\""+task.title+"\" wait="+wait);
         }catch(Throwable t){module.error("Show download island",t);}
     }
     /** Download ended/removed: show the next active download, else return to the paused message. */

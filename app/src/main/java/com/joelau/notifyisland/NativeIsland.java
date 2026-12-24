@@ -53,6 +53,10 @@ final class NativeIsland {
     private java.lang.ref.WeakReference<MessageViews.ProgressRingView> progressRing=new java.lang.ref.WeakReference<>(null);
     private java.lang.ref.WeakReference<TextView> progressPercent=new java.lang.ref.WeakReference<>(null);
     private final java.util.Map<Boolean,java.lang.ref.WeakReference<ViewGroup>> lastCapsule=new java.util.HashMap<>();
+    private java.lang.ref.WeakReference<Object> lastAnimator=new java.lang.ref.WeakReference<>(null);
+    private Method updateCapsuleBoundsMethod;
+    private long lastRemovedAt;
+    long quietSinceRemove(){return SystemClock.uptimeMillis()-lastRemovedAt;}
     void dumpIconDiagnostics(){
         IslandIconView icon=capsuleIcon.get();
         String detail=icon==null?IslandIcons.diagnostics()+"; capsule icon not attached":icon.diagnostics();
@@ -139,7 +143,7 @@ final class NativeIsland {
         try{stroke=animatorType.getDeclaredField("mStrokePathMain");stroke.setAccessible(true);}catch(NoSuchFieldException ignored){} // optional on older profiles
         strokePathMain=stroke;
         type("view.CapsuleContentView").getMethod("setVisibleAmount",float.class);
-        animatorType.getMethod("updateCapsuleBounds");animatorType.getMethod("isAnimationRunning");
+        updateCapsuleBoundsMethod=animatorType.getMethod("updateCapsuleBounds");animatorType.getMethod("isAnimationRunning");
         sideIsland=type("data.AtomIslandDisplayController").getMethod("getSideIsland");
         type("data.AtomIslandDisplayController").getMethod("updateRealToShow",ArrayList.class);
         type("state.IslandAmbientState").getMethod("disableNextAnimation");
@@ -210,6 +214,7 @@ final class NativeIsland {
             return result;
         });
         host.module.hook(type("animation.ContainerAnimatorCommon").getMethod("updateCapsuleBounds")).intercept(chain->{
+            try{lastAnimator=new java.lang.ref.WeakReference<>(chain.getThisObject());}catch(Throwable ignored){}
             HandoffCleanup transaction=retiring();
             if(transaction!=null&&transaction.animator==chain.getThisObject()&&transaction.gate.suppressTransitions()){
                 chain.getThisObject().getClass().getMethod("requestDisableAnimForNextFrame").invoke(chain.getThisObject());
@@ -317,6 +322,7 @@ final class NativeIsland {
             host.module.hook(boundsMethod).intercept(chain->{
                 Object result=chain.proceed();
                 try{
+                    lastAnimator=new java.lang.ref.WeakReference<>(chain.getThisObject());
                     int state=((Number)chain.getArg(2)).intValue();
                     Object animator=chain.getThisObject();
                     View leftContent=(View)capLeft.get(animator);
@@ -727,7 +733,7 @@ final class NativeIsland {
         final boolean isLeft=left;
         capsule.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{
             ViewGroup parent=v.getParent() instanceof ViewGroup?(ViewGroup)v.getParent():null;
-            String size="capsule="+v.getWidth()+" parent="+(parent==null?-1:parent.getWidth())+" row="+row.getWidth();
+            String size="capsule="+v.getWidth()+"x"+v.getHeight()+" parent="+(parent==null?-1:parent.getWidth())+"x"+(parent==null?-1:parent.getHeight())+" row="+row.getWidth()+"x"+row.getHeight();
             String key=isLeft?"L":"R";
             if(!size.equals(LAST_PILL_SIZE.get(key))){LAST_PILL_SIZE.put(key,size);
                 host.module.info("Pill width "+(isLeft?"left":"right")+": "+size);}
@@ -913,7 +919,7 @@ final class NativeIsland {
         Object b=builderClass.getDeclaredConstructor().newInstance();
         Intent p=e.payload;boolean pickup=PickupCodes.isPickupKey(e.key);
         boolean download=p.getIntExtra("download",0)!=0;
-        // The pinned pickup must yield the main slot whenever an ordinary message is present.
+                // The pinned pickup must yield the main slot whenever an ordinary message is present.
         // If "messages stay" is enabled, it still applies to ordinary messages on their own;
         // while a pickup is pinned, the message is deliberately transient so it can hand the
         // main slot back to the pickup after its normal timeout.
@@ -978,11 +984,23 @@ final class NativeIsland {
             android.view.ViewParent p=v.getParent();
             if(p instanceof View)((View)p).requestLayout();
         }
+        // A freshly posted download can be bound before generateLeft/RightIslandView has run, so
+        // the native bounds were calculated from 0-wide content and froze at cutout size even
+        // after our row gets measured. Re-run the native bounds update once the row has a size.
+        host.main.postDelayed(this::recomputeCapsuleBounds,120L);
+    }
+    private void recomputeCapsuleBounds(){
+        try{
+            Object animator=lastAnimator==null?null:lastAnimator.get();
+            if(animator!=null)updateCapsuleBoundsMethod.invoke(animator);
+            else host.module.info("Capsule bounds refresh unavailable");
+        }catch(Throwable t){host.module.error("Recompute capsule bounds",t);}
     }
     private Icon appIcon(String pkg)throws Exception{
         return IslandIcons.icon(ctx,pkg);
     }
     void remove(String key)throws Exception{
+        lastRemovedAt=SystemClock.uptimeMillis();
         if(openCard!=null&&openCard.key.equals(key)){openCard=null;cardCapsule=null;}
         progressRing=new java.lang.ref.WeakReference<>(null);progressPercent=new java.lang.ref.WeakReference<>(null);
         capsuleColors.clear();
