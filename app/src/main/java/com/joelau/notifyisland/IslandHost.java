@@ -261,12 +261,18 @@ final class IslandHost {
         String targetLabel=i.getStringExtra("download_label");if(targetLabel!=null&&!targetLabel.isEmpty())label=targetLabel;
         String targetPkg=i.getStringExtra("download_pkg");
         boolean fresh=!downloads.containsKey(key);
+        DownloadTask old=downloads.get(key);
         DownloadTask task=new DownloadTask(key,pkg,title,label,targetPkg,i.getIntExtra("progress",0),i.getIntExtra("progress_max",0),
                 i.getBooleanExtra("progress_indeterminate",false),i.getParcelableExtra("click"),i.getIntExtra("user",0),i.getLongExtra("postTime",0L));
         downloads.put(key,task);
         if(key.equals(downloadDismissedKey))return;
         if(downloadVisibleKey==null){showDownload(task);return;}
-        if(downloadVisibleKey.equals(key)){nativeIsland.updateDownloadProgress(task.percent(),task.indeterminate);return;}
+        if(downloadVisibleKey.equals(key)){
+            // A later progress tick may bring the real filename/target app; rebuild then.
+            if(old==null||!java.util.Objects.equals(old.label,task.label)||!java.util.Objects.equals(old.targetPkg,task.targetPkg))showDownload(task);
+            else nativeIsland.updateDownloadProgress(task.percent(),task.indeterminate);
+            return;
+        }
         // A second download starting takes over; mere progress ticks of a background download
         // must not make two simultaneous transfers fight over the island.
         if(fresh)showDownload(task);
