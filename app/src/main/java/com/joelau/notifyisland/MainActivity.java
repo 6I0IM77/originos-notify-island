@@ -152,7 +152,7 @@ public final class MainActivity extends Activity implements App.Listener {
         section("下载岛","选中应用正在下载时，在原子岛显示下载进度");
         LinearLayout downloadPanel=panel();
         addSwitch(downloadPanel,"download","download_island","下载岛","选中应用正在下载时，在原子岛显示下载进度",true);divider(downloadPanel,72);
-        displayOption(downloadPanel,"ring","显示样式","右侧选择只显示圆环进度，或只显示百分比进度",
+        displayOption(downloadPanel,"ring_percent","显示样式","右侧选择只显示圆环进度，或只显示百分比进度",
                 new String[]{"只显示圆环","只显示百分比"},"percent".equals(prefs.getString("download_style","ring"))?1:0,
                 i->{prefs.edit().putString("download_style",i==0?"ring":"percent").apply();reload();});
 
@@ -536,6 +536,7 @@ public final class MainActivity extends Activity implements App.Listener {
                 case "download"->{p.moveTo(12,3);p.lineTo(12,14);p.moveTo(8,10);p.lineTo(12,14);p.lineTo(16,10);canvas.drawPath(p,paint);p.reset();p.moveTo(4,17);p.lineTo(4,20);p.lineTo(20,20);p.lineTo(20,17);canvas.drawPath(p,paint);}
                 case "ring"->canvas.drawCircle(12,12,7,paint);
                 case "percent"->{canvas.drawLine(5,19,19,5,paint);canvas.drawCircle(7.5f,7.5f,2f,paint);canvas.drawCircle(16.5f,16.5f,2f,paint);}
+                case "ring_percent"->{canvas.drawArc(3.4f,3.4f,20.6f,20.6f,-90,286,false,paint);canvas.drawLine(14.7f,8.5f,9.3f,15.5f,paint);Paint fill=new Paint(paint);fill.setStyle(Paint.Style.FILL);canvas.drawCircle(9.6f,9.5f,1.35f,fill);canvas.drawCircle(14.4f,14.5f,1.35f,fill);}
                 case "avatar"->{canvas.drawRoundRect(3,3,21,21,5,5,paint);canvas.drawCircle(12,9,3,paint);canvas.drawArc(6,13,18,23,200,140,false,paint);}
                 case "sender"->{canvas.drawCircle(8,8,3,paint);canvas.drawArc(2,13,14,23,190,160,false,paint);canvas.drawLine(16,8,22,8,paint);canvas.drawLine(16,13,22,13,paint);canvas.drawLine(16,18,20,18,paint);}
                 case "wide"->{canvas.drawRoundRect(2,6,22,18,4,4,paint);canvas.drawLine(7,12,17,12,paint);p.moveTo(9,10);p.lineTo(7,12);p.lineTo(9,14);p.moveTo(15,10);p.lineTo(17,12);p.lineTo(15,14);canvas.drawPath(p,paint);}
