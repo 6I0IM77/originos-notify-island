@@ -701,11 +701,12 @@ final class NativeIsland {
             capsuleColors.put(container,IslandTint.capsule(IslandTint.of(ctx,e.pkg,tintSource)));
         }
         String downloadLabel=download?downloadLabel(e):sender(e);
+        String iconPkg=download?downloadIconPkg(e):e.pkg;
         String leftText=download?downloadLabel:(pickup?sender(e):sender(e)),right=download?downloadText(e.payload):(pickup?e.payload.getStringExtra("pickup_code"):rightText(e));
         MessageDisplay style=download||pickup?MessageDisplay.CONTENT:displayMode();
         boolean downloadPercent="percent".equals(host.prefs.getString("download_style","ring"));
         boolean downloadRing=!downloadPercent;
-        LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->nativeDimension(capsuleHeight,container),left,e.pkg,leftText,right,portrait,style,
+        LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->nativeDimension(capsuleHeight,container),left,iconPkg,leftText,right,portrait,style,
                 pickup||download?null:(host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null),
                 ()->!left&&otherIslandActivity()?officialHalfWidth(capsule,container):0,
                 pickup?IslandIcons.pickupDrawable(ctx,courier,e.pkg):null,
@@ -833,6 +834,10 @@ final class NativeIsland {
         String label=e.payload.getStringExtra("label");
         if(label==null||label.isEmpty())label=sender(e);
         return label;
+    }
+    private String downloadIconPkg(EntryStore.Entry<Intent> e){
+        String pkg=e.payload.getStringExtra("download_pkg");
+        return pkg==null||pkg.isEmpty()?e.pkg:pkg;
     }
     private static String downloadText(Intent p){
         boolean indeterminate=p.getBooleanExtra("progress_indeterminate",false);

@@ -19,12 +19,12 @@ final class IslandHost {
     private long pickupExpireAt; private long pickupSeq; private PendingIntent pickupClick;
     /** Notification-keyed downloads from selected apps; the newest visible one replaces messages. */
     private static final class DownloadTask {
-        final String key,pkg,title,label;
+        final String key,pkg,title,label,targetPkg;
         final int progress,max,user; final boolean indeterminate;
         final android.app.PendingIntent click; final long postTime;
-        DownloadTask(String key,String pkg,String title,String label,int progress,int max,
+        DownloadTask(String key,String pkg,String title,String label,String targetPkg,int progress,int max,
                 boolean indeterminate,android.app.PendingIntent click,int user,long postTime){
-            this.key=key;this.pkg=pkg;this.title=title;this.label=label;this.progress=progress;this.max=max;
+            this.key=key;this.pkg=pkg;this.title=title;this.label=label;this.targetPkg=targetPkg;this.progress=progress;this.max=max;
             this.indeterminate=indeterminate;this.click=click;this.user=user;this.postTime=postTime;
         }
         int percent(){return DownloadStatus.percent(progress,max,indeterminate);}
@@ -258,8 +258,10 @@ final class IslandHost {
         String title=i.getStringExtra("title");if(title==null||title.isEmpty())title=i.getStringExtra("label");
         if(title==null)title="";
         String label=i.getStringExtra("label");if(label==null||label.isEmpty())label=pkg;
+        String targetLabel=i.getStringExtra("download_label");if(targetLabel!=null&&!targetLabel.isEmpty())label=targetLabel;
+        String targetPkg=i.getStringExtra("download_pkg");
         boolean fresh=!downloads.containsKey(key);
-        DownloadTask task=new DownloadTask(key,pkg,title,label,i.getIntExtra("progress",0),i.getIntExtra("progress_max",0),
+        DownloadTask task=new DownloadTask(key,pkg,title,label,targetPkg,i.getIntExtra("progress",0),i.getIntExtra("progress_max",0),
                 i.getBooleanExtra("progress_indeterminate",false),i.getParcelableExtra("click"),i.getIntExtra("user",0),i.getLongExtra("postTime",0L));
         downloads.put(key,task);
         if(key.equals(downloadDismissedKey))return;
@@ -278,6 +280,7 @@ final class IslandHost {
                     .putExtra("download",1).putExtra("progress",task.progress).putExtra("progress_max",task.max)
                     .putExtra("progress_indeterminate",task.indeterminate).putExtra("postTime",task.postTime)
                     .putExtra("user",task.user);
+            if(task.targetPkg!=null&&!task.targetPkg.isEmpty())payload.putExtra("download_pkg",task.targetPkg);
             if(task.click!=null)payload.putExtra("click",task.click);
             long generation=++downloadSeq;
             EntryStore.Entry<Intent> entry=new EntryStore.Entry<>(task.key,task.pkg,"download:"+task.key,
