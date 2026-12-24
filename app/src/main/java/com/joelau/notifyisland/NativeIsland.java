@@ -525,7 +525,7 @@ final class NativeIsland {
      */
     private View callHalf(ViewGroup capsule,boolean left)throws Exception{
         Object container=parentContainer.get(capsule);
-        int height=nativeDimension(capsuleHeight,container);
+        int height=capsuleHeightPx(container);
         int cutout=nativeDimension(centerCutout,container);
         android.util.DisplayMetrics metrics=capsule.getResources().getDisplayMetrics();
         int screen=Math.min(metrics.widthPixels,metrics.heightPixels);
@@ -706,7 +706,7 @@ final class NativeIsland {
         MessageDisplay style=download||pickup?MessageDisplay.CONTENT:displayMode();
         boolean downloadPercent="percent".equals(host.prefs.getString("download_style","ring"));
         boolean downloadRing=!downloadPercent;
-        LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->nativeDimension(capsuleHeight,container),left,iconPkg,leftText,right,portrait,style,
+        LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->capsuleHeightPx(container),left,iconPkg,leftText,right,portrait,style,
                 pickup||download?null:(host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null),
                 ()->!left&&otherIslandActivity()?officialHalfWidth(capsule,container):0,
                 pickup?IslandIcons.pickupDrawable(ctx,courier,e.pkg):null,
@@ -792,6 +792,16 @@ final class NativeIsland {
     private int nativeDimension(Field field,Object container){
         try{return field.getInt(container);}catch(IllegalAccessException ex){throw new IllegalStateException(ex);}
     }
+    /**
+     * The capsule container reports 0 height before its first layout pass. A 0 here made the
+     * first island of a download collapse to a tiny cutout circle until the shade forced a
+     * relayout; use OriginOS's 32dp capsule height as the fallback instead.
+     */
+    private int capsuleHeightPx(Object container){
+        int h=nativeDimension(capsuleHeight,container);
+        if(h<=0)h=Math.round(32f*ctx.getResources().getDisplayMetrics().density);
+        return h;
+    }
     /** True while another live activity occupies the island beside the message pill. */
     private boolean otherIslandActivity(){
         try{return sideIsland.invoke(displayInstance.invoke(null))!=null;}
@@ -801,13 +811,13 @@ final class NativeIsland {
     private int officialHalfWidth(View capsule,Object container){
         android.util.DisplayMetrics metrics=capsule.getResources().getDisplayMetrics();
         int screen=Math.min(metrics.widthPixels,metrics.heightPixels);
-        int height=nativeDimension(capsuleHeight,container),cutout=nativeDimension(centerCutout,container);
+        int height=capsuleHeightPx(container),cutout=nativeDimension(centerCutout,container);
         return MessageViews.halfWidth(screen,cutout,height,true);
     }
     private int halfWidth(View capsule,Object container,EntryStore.Entry<Intent> e,boolean left){
         android.util.DisplayMetrics metrics=capsule.getResources().getDisplayMetrics();
         int screen=Math.min(metrics.widthPixels,metrics.heightPixels);
-        int height=nativeDimension(capsuleHeight,container),cutout=nativeDimension(centerCutout,container);
+        int height=capsuleHeightPx(container),cutout=nativeDimension(centerCutout,container);
         boolean wide=host.prefs.getBoolean("wide",false);
         int fixedWidth=MessageViews.clampFixedWidth(host.prefs.getInt("wide_width",MessageViews.DEFAULT_FIXED_WIDTH));
         if(e.payload.getIntExtra("download",0)!=0){
@@ -957,6 +967,17 @@ final class NativeIsland {
         call(b,"buildNewNode",int.class,nextNode(e.generation));
         call(b,"buildForceShow",boolean.class,false);
         receiverClass.getMethod("notifyAtomIsland",builderClass).invoke(receiver,b);
+        // The very first capsule of a download can be measured before the native container has
+        // its size; nudge one relayout after the window exists so it never stays a cutout circle.
+        if(download)host.main.postDelayed(this::nudgeCapsuleLayout,450L);
+    }
+    private void nudgeCapsuleLayout(){
+        for(java.lang.ref.WeakReference<ViewGroup> ref:lastCapsule.values()){
+            ViewGroup v=ref.get();if(v==null)continue;
+            v.requestLayout();
+            android.view.ViewParent p=v.getParent();
+            if(p instanceof View)((View)p).requestLayout();
+        }
     }
     private Icon appIcon(String pkg)throws Exception{
         return IslandIcons.icon(ctx,pkg);
