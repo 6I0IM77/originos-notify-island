@@ -21,6 +21,7 @@ final class SourceBridge {
     private final Set<String> callLogged=ConcurrentHashMap.newKeySet();
     private final Set<String> tracked=ConcurrentHashMap.newKeySet();
     private final Set<String> playbackLogged=ConcurrentHashMap.newKeySet();
+    private boolean scannedActive;
     /** Packages that post a plain ongoing notification while a video is playing. */
     private static final Set<String> VIDEO_PACKAGES=new java.util.HashSet<>(java.util.Arrays.asList(
             "com.ss.android.ugc.aweme","com.ss.android.ugc.aweme.lite","com.ss.android.ugc.live",
@@ -49,7 +50,12 @@ final class SourceBridge {
                     Object result=chain.proceed();
                     try{
                         listener=(NotificationListenerService)chain.getThisObject();
-                        if(context==null)attach(listener.getApplicationContext());
+                        boolean first=context==null;
+                        if(first)attach(listener.getApplicationContext());
+                        if(first&&!scannedActive){
+                            scannedActive=true;
+                            collector.execute(this::scanActiveDownloads);
+                        }
                         StatusBarNotification s=(StatusBarNotification)chain.getArg(0);
                         if(s!=null)collector.execute(()->{
                             try{if(posted){pickup(s);post(s);}else removed(s.getKey());}
@@ -65,6 +71,35 @@ final class SourceBridge {
         try{HeadsUpFilter.install(module,cl,this::suppressHeadsUp);}
         catch(Throwable t){module.error("Heads-up filtering unavailable; retaining banners",t);}
         module.info("Notification callbacks installed: "+count);
+    }
+    /** SystemUI can attach while a download is already running; replay those notifications once. */
+    private void scanActiveDownloads(){
+        try{
+            NotificationListenerService current=listener;
+            if(current==null||context==null)return;
+            StatusBarNotification[] all=current.getActiveNotifications();
+            if(all==null)return;
+            for(StatusBarNotification sbn:all){
+                Notification n=sbn.getNotification();
+                if(n==null||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0)continue;
+                if(downloadStatus(n)==null||!eligible(sbn))continue;
+                post(sbn);
+            }
+        }catch(Throwable t){module.error("Scan active downloads",t);}
+    }
+    /**
+     * Determinate or indeterminate progress notification from a message-scope app.
+     * Media transports also carry progress-like extras on some ROMs, so they are excluded.
+     */
+    private DownloadStatus downloadStatus(Notification n){
+        if(n==null||n.extras==null||callLike(n))return null;
+        Bundle x=n.extras;
+        String template=String.valueOf(x.getCharSequence(Notification.EXTRA_TEMPLATE,""));
+        boolean mediaTemplate=template.contains("MediaStyle");
+        boolean mediaSession=x.containsKey(Notification.EXTRA_MEDIA_SESSION)
+                ||x.containsKey("android.mediaSession")||x.containsKey("media_session");
+        if(mediaTemplate||mediaSession||Notification.CATEGORY_TRANSPORT.equals(n.category))return null;
+        return DownloadStatus.parse(x);
     }
     /** Reads every posted notification, even outside the message scope, for pickup codes. */
     private void pickup(StatusBarNotification s){
@@ -275,6 +310,7 @@ final class SourceBridge {
         if(context==null||!eligible(s))return;
         Notification n=s.getNotification();if(n==null||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0)return;
         Bundle x=n.extras==null?Bundle.EMPTY:n.extras;
+        DownloadStatus download=downloadStatus(n);
         String title=stripAggregate(bounded(x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE,x.getCharSequence(Notification.EXTRA_TITLE)),160));
         String body=bounded(x.getCharSequence(Notification.EXTRA_BIG_TEXT,x.getCharSequence(Notification.EXTRA_TEXT)),4000);
         int number=Math.max(1,n.number);String fingerprint=s.getPostTime()+"\n"+title+"\n"+body;
@@ -289,17 +325,20 @@ final class SourceBridge {
                 fingerprint=b.getLong("time")+"\n"+sender+"\n"+body;
             }
         }
-        if(body.isEmpty()&&title.isEmpty())return;
+        if(body.isEmpty()&&title.isEmpty()&&download==null)return;
         String shortcut=n.getShortcutId();
         String conversation=s.getUserId()+":"+s.getPackageName()+":"+(shortcut==null?s.getKey():shortcut);
         String label=s.getPackageName();
         try{label=String.valueOf(context.getPackageManager().getApplicationLabel(context.getPackageManager().getApplicationInfo(s.getPackageName(),0)));}catch(Exception ignored){}
+        if(download!=null&&title.isEmpty())title=label;
         Intent out=new Intent(Wire.EVENT).setPackage(Wire.PLUGIN).putExtra("op","post")
             .putExtra("key",s.getKey()).putExtra("package",s.getPackageName()).putExtra("user",s.getUserId())
             .putExtra("conversation",conversation).putExtra("title",title).putExtra("body",body)
             .putExtra("label",label).putExtra("number",number).putExtra("fingerprint",fingerprint)
             .putExtra("postTime",s.getPostTime()).putExtra("click",n.contentIntent)
             .putExtra("call",callLike(n)?1:0).putExtra("call_type",callType(x));
+        if(download!=null)out.putExtra("download",1).putExtra("progress",download.progress)
+                .putExtra("progress_max",download.max).putExtra("progress_indeterminate",download.indeterminate);
         // Voice-call notifications often keep the peer name in the sub text, info text or the
         // expanded lines while the title only repeats the application name.
         StringBuilder alt=new StringBuilder();

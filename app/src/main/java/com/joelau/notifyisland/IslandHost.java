@@ -17,6 +17,23 @@ final class IslandHost {
     private boolean launchingSmall;
     private String pickupKey; private EntryStore.Entry<Intent> pickupEntry;
     private long pickupExpireAt; private long pickupSeq; private PendingIntent pickupClick;
+    /** Notification-keyed downloads from selected apps; the newest visible one replaces messages. */
+    private static final class DownloadTask {
+        final String key,pkg,title,label;
+        final int progress,max,user; final boolean indeterminate;
+        final android.app.PendingIntent click; final long postTime;
+        DownloadTask(String key,String pkg,String title,String label,int progress,int max,
+                boolean indeterminate,android.app.PendingIntent click,int user,long postTime){
+            this.key=key;this.pkg=pkg;this.title=title;this.label=label;this.progress=progress;this.max=max;
+            this.indeterminate=indeterminate;this.click=click;this.user=user;this.postTime=postTime;
+        }
+        int percent(){return DownloadStatus.percent(progress,max,indeterminate);}
+        String percentText(){return indeterminate?"下载中":percent()+"%";}
+    }
+    private final LinkedHashMap<String,DownloadTask> downloads=new LinkedHashMap<>();
+    private String downloadVisibleKey,downloadDismissedKey;
+    private EntryStore.Entry<Intent> downloadEntry;
+    private long downloadSeq;
     private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->main.post(this::settingsChanged);
     IslandHost(ModuleMain m,SharedPreferences p,ClassLoader cl){module=m;prefs=p;loader=cl;}
     boolean available(){return nativeIsland!=null&&!failed;}
@@ -140,6 +157,7 @@ final class IslandHost {
     EntryStore.Entry<Intent> entryForId(String id){
         if(id==null)return null;
         String key=id.startsWith(Wire.PREFIX)?id.substring(Wire.PREFIX.length()):id;
+        if(downloadVisibleKey!=null&&downloadEntry!=null&&key.equals(downloadVisibleKey))return downloadEntry;
         if(pickupEntry!=null&&key.equals(pickupKey))return pickupEntry;
         return store.get(key);
     }
@@ -175,6 +193,17 @@ final class IslandHost {
         if(failed)return;
         String key=i.getStringExtra("key");if(key==null||key.length()>1024)return;
         if("remove".equals(i.getStringExtra("op"))){
+            DownloadTask goneDownload=downloads.remove(key);
+            boolean downloadKey=key.equals(downloadDismissedKey);
+            if(downloadKey)downloadDismissedKey=null;
+            if(goneDownload!=null||downloadKey||key.equals(downloadVisibleKey)){
+                if(key.equals(downloadVisibleKey)){
+                    try{nativeIsland.remove(key);}catch(Throwable t){module.error("Remove download island",t);}
+                    downloadVisibleKey=null;downloadEntry=null;
+                    restoreAfterDownload();
+                }
+                return;
+            }
             EntryStore.Entry<Intent> gone=store.get(key);
             if(store.remove(key))hide();
             // The call notification went away: a ringing call that never reached the audio path
@@ -188,6 +217,20 @@ final class IslandHost {
         // A call notification may come from a package outside the message scope: it only feeds the
         // call island, which filters by the same 「选择应用」 list inside CallWatcher.accepted().
         if(!call&&!prefs.getStringSet("scope_packages",Wire.DEFAULTS).contains(pkg))return;
+        if(i.getIntExtra("download",0)!=0){
+            if(prefs.getBoolean("download_island",true))onDownloadPosted(i);
+            return;
+        }
+        // The same notification stopped being an active download (finished, paused or replaced):
+        // drop its progress island before the ordinary completed message is handled.
+        boolean downloadVisible=key.equals(downloadVisibleKey);
+        if(downloads.remove(key)!=null||key.equals(downloadDismissedKey)){
+            if(key.equals(downloadDismissedKey))downloadDismissedKey=null;
+            if(downloadVisible){
+                try{nativeIsland.remove(key);}catch(Throwable t){module.error("Remove finished download island",t);}
+                downloadVisibleKey=null;downloadEntry=null;
+            }
+        }
         EntryStore.Entry<Intent> old=store.get(key);
         EntryStore.Entry<Intent> e=store.post(key,pkg,i.getStringExtra("conversation"),i.getStringExtra("fingerprint"),
                 i.getIntExtra("number",1),i,SystemClock.elapsedRealtime(),call);
@@ -202,10 +245,70 @@ final class IslandHost {
                     i.getStringExtra("alt"),i.getByteArrayExtra(SenderAvatar.EXTRA));
             return;
         }
-        if(e==null)return;
+        if(e==null){
+            if(downloadVisible)restoreAfterDownload();
+            return;
+        }
         show(e);
     }
+    private void onDownloadPosted(Intent i){
+        String key=i.getStringExtra("key"),pkg=i.getStringExtra("package");
+        if(key==null||key.length()>1024||pkg==null)return;
+        String title=i.getStringExtra("title");if(title==null||title.isEmpty())title=i.getStringExtra("label");
+        if(title==null)title="";
+        String label=i.getStringExtra("label");if(label==null||label.isEmpty())label=pkg;
+        boolean fresh=!downloads.containsKey(key);
+        DownloadTask task=new DownloadTask(key,pkg,title,label,i.getIntExtra("progress",0),i.getIntExtra("progress_max",0),
+                i.getBooleanExtra("progress_indeterminate",false),i.getParcelableExtra("click"),i.getIntExtra("user",0),i.getLongExtra("postTime",0L));
+        downloads.put(key,task);
+        if(key.equals(downloadDismissedKey))return;
+        if(downloadVisibleKey==null){showDownload(task);return;}
+        if(downloadVisibleKey.equals(key)){nativeIsland.updateDownloadProgress(task.percent(),task.indeterminate);return;}
+        // A second download starting takes over; mere progress ticks of a background download
+        // must not make two simultaneous transfers fight over the island.
+        if(fresh)showDownload(task);
+    }
+    private void showDownload(DownloadTask task){
+        try{
+            if(visibleKey!=null){try{nativeIsland.remove(visibleKey);}catch(Throwable t){module.error("Remove message for download",t);}visibleKey=null;}
+            ++alarmVersion;
+            Intent payload=new Intent();
+            payload.putExtra("title",task.title).putExtra("body",task.title).putExtra("label",task.label)
+                    .putExtra("download",1).putExtra("progress",task.progress).putExtra("progress_max",task.max)
+                    .putExtra("progress_indeterminate",task.indeterminate).putExtra("postTime",task.postTime)
+                    .putExtra("user",task.user);
+            if(task.click!=null)payload.putExtra("click",task.click);
+            long generation=++downloadSeq;
+            EntryStore.Entry<Intent> entry=new EntryStore.Entry<>(task.key,task.pkg,"download:"+task.key,
+                    "download:"+generation,0,payload,generation,SystemClock.elapsedRealtime(),false);
+            nativeIsland.show(entry,0);
+            downloadVisibleKey=task.key;downloadEntry=entry;
+            module.info("Download island pkg="+task.pkg+" progress="+task.percentText()+" title=\""+task.title+"\"");
+        }catch(Throwable t){module.error("Show download island",t);}
+    }
+    /** Download ended/removed: show the next active download, else return to the paused message. */
+    private void restoreAfterDownload(){
+        downloadVisibleKey=null;downloadEntry=null;
+        if(!downloads.isEmpty()){
+            DownloadTask next=null;
+            for(DownloadTask task:downloads.values())next=task;
+            if(next!=null&&!next.key.equals(downloadDismissedKey)){showDownload(next);return;}
+        }
+        EntryStore.Entry<Intent> active=store.active();
+        if(active!=null){try{show(active);}catch(Throwable t){fail(t);}return;}
+        if(pickupEntry!=null&&pickupKey!=null){
+            try{module.info("Download ended; pickup stays visible");}catch(Throwable ignored){}
+        }
+    }
+    void launchDownload(EntryStore.Entry<Intent> e){
+        android.app.PendingIntent pi=e.payload.getParcelableExtra("click");
+        if(pi==null){android.widget.Toast.makeText(context,"此下载通知没有可打开的入口",android.widget.Toast.LENGTH_SHORT).show();return;}
+        try{nativeIsland.launch(pi,false);}
+        catch(Throwable t){module.error("Open download notification",t);}
+    }
     private void show(EntryStore.Entry<Intent> e)throws Exception{
+        // A live download owns the island; arriving messages wait in the store and appear after it.
+        if(downloadVisibleKey!=null){++alarmVersion;return;}
         if(visibleKey!=null&&!visibleKey.equals(e.key))nativeIsland.remove(visibleKey);
         nativeIsland.show(e,store.unread(e.pkg));visibleKey=e.key;schedule(e);
     }
@@ -246,14 +349,40 @@ final class IslandHost {
     private void settingsChanged(){
         if(failed)return;
         if(nativeIsland!=null)nativeIsland.refreshAppearance();
-        if(!prefs.getBoolean("enabled",true)){store.clear();hide();clearPickup();return;}
+        if(!prefs.getBoolean("enabled",true)){downloads.clear();downloadVisibleKey=null;downloadDismissedKey=null;store.clear();hide();clearPickup();return;}
         if(!prefs.getBoolean("pickup_code",true))clearPickup();
-        store.filter(prefs.getStringSet("scope_packages",Wire.DEFAULTS));
+        Set<String> scope=prefs.getStringSet("scope_packages",Wire.DEFAULTS);
+        boolean downloadOff=!prefs.getBoolean("download_island",true);
+        boolean removedDownload=downloadOff;
+        if(downloadOff){downloads.clear();downloadDismissedKey=null;}
+        else{
+            Iterator<Map.Entry<String,DownloadTask>> iterator=downloads.entrySet().iterator();
+            while(iterator.hasNext()){
+                DownloadTask task=iterator.next().getValue();
+                if(scope.contains(task.pkg))continue;
+                iterator.remove();
+                if(task.key.equals(downloadDismissedKey))downloadDismissedKey=null;
+                if(task.key.equals(downloadVisibleKey))removedDownload=true;
+            }
+        }
+        if(removedDownload&&downloadVisibleKey!=null){
+            try{nativeIsland.remove(downloadVisibleKey);}catch(Throwable t){module.error("Remove download after settings change",t);}
+            downloadVisibleKey=null;downloadEntry=null;
+        }
+        store.filter(scope);
+        if(downloadVisibleKey==null&&!downloads.isEmpty()){
+            DownloadTask next=null;for(DownloadTask task:downloads.values())next=task;
+            if(next!=null&&!next.key.equals(downloadDismissedKey)){showDownload(next);return;}
+        }
         EntryStore.Entry<Intent> e=store.active();
         if(e==null)hide();else try{show(e);}catch(Throwable t){fail(t);}
     }
     void hide(){
         ++alarmVersion;
+        if(downloadVisibleKey!=null){
+            try{nativeIsland.remove(downloadVisibleKey);}catch(Throwable t){module.error("Remove download island",t);}
+            downloadVisibleKey=null;downloadEntry=null;
+        }
         if(nativeIsland!=null){
             try{nativeIsland.resetCardMotion();}catch(Throwable t){module.error("Reset card motion",t);}
             try{nativeIsland.clearCapsuleBackgrounds();}catch(Throwable t){module.error("Clear capsule",t);}
@@ -379,6 +508,13 @@ final class IslandHost {
     void dismiss(String key){store.dismissConversation(key);hide();}
     void swipedAway(EntryStore.Entry<Intent> entry){
         if(entry!=null&&PickupCodes.isPickupKey(entry.key)){clearPickup();return;}
+        if(entry!=null&&downloadVisibleKey!=null&&downloadVisibleKey.equals(entry.key)){
+            // Swiping the progress pill away hides it until the notification changes/disappears.
+            downloadDismissedKey=entry.key;downloadVisibleKey=null;downloadEntry=null;
+            restoreAfterDownload();
+            module.info("Download island dismissed by native swipe");
+            return;
+        }
         // Native controller owns the dismissal animation. Only expire this generation;
         // keep fingerprints and unread counts, and never cancel the notification.
         if(entry!=null&&Objects.equals(visibleKey,entry.key)&&store.expire(entry.key,entry.generation)){

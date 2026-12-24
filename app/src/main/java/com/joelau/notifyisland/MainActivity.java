@@ -65,6 +65,7 @@ public final class MainActivity extends Activity implements App.Listener {
                     .putBoolean("call_island",prefs.getBoolean("call_island",true))
                     .putBoolean("call_contact_avatar",prefs.getBoolean("call_contact_avatar",true))
                     .putInt("call_settle_ms",prefs.getInt("call_settle_ms",300))
+                    .putBoolean("download_island",prefs.getBoolean("download_island",true))
                     .putBoolean("custom_bg",prefs.getBoolean("custom_bg",false))
                     .putBoolean("pickup_code",prefs.getBoolean("pickup_code",true))
                     .putInt("show_seconds",prefs.getInt("show_seconds",8)).putStringSet("scope_packages",new HashSet<>(prefs.getStringSet("scope_packages",Wire.DEFAULTS)))
@@ -130,6 +131,7 @@ public final class MainActivity extends Activity implements App.Listener {
                 i->{rightIndex=i;applyDisplay(leftIndex==0?MessageDisplay.LEFT_AVATAR:MessageDisplay.LEFT_ICON,i==0?MessageDisplay.RIGHT_NAME:MessageDisplay.RIGHT_CONTENT);});
         divider(display,72);
         addSwitch(display,"count","show_count","未读数量","在消息岛右侧显示消息数量",true);divider(display,72);
+        addSwitch(display,"download","download_island","下载进度岛","选中应用正在下载时，用圆环和百分比进度替换消息岛",true);divider(display,72);
         LinearLayout wideRow=settingRow(display,"wide","固定原子岛长度","使用固定的胶囊尺寸，关闭后按内容自动适应；超出可用宽度的文字滚动显示");
         Switch wideSwitch=toggle("固定原子岛长度",prefs.getBoolean("wide",false));wideRow.addView(wideSwitch);
         LinearLayout lengthBlock=column();lengthBlock.setPadding(dp(18),dp(4),dp(18),dp(16));display.addView(lengthBlock);
@@ -527,6 +529,7 @@ public final class MainActivity extends Activity implements App.Listener {
             switch(name){
                 case "apps"->{for(int y:new int[]{4,14})for(int x:new int[]{4,14})canvas.drawRoundRect(x,y,x+6,y+6,2f,2f,paint);}
                 case "count"->{canvas.drawRoundRect(3,5,21,19,4,4,paint);canvas.drawLine(8,10,16,10,paint);canvas.drawLine(8,14,12,14,paint);}
+                case "download"->{p.moveTo(12,3);p.lineTo(12,14);p.moveTo(8,10);p.lineTo(12,14);p.lineTo(16,10);canvas.drawPath(p,paint);p.reset();p.moveTo(4,17);p.lineTo(4,20);p.lineTo(20,20);p.lineTo(20,17);canvas.drawPath(p,paint);}
                 case "avatar"->{canvas.drawRoundRect(3,3,21,21,5,5,paint);canvas.drawCircle(12,9,3,paint);canvas.drawArc(6,13,18,23,200,140,false,paint);}
                 case "sender"->{canvas.drawCircle(8,8,3,paint);canvas.drawArc(2,13,14,23,190,160,false,paint);canvas.drawLine(16,8,22,8,paint);canvas.drawLine(16,13,22,13,paint);canvas.drawLine(16,18,20,18,paint);}
                 case "wide"->{canvas.drawRoundRect(2,6,22,18,4,4,paint);canvas.drawLine(7,12,17,12,paint);p.moveTo(9,10);p.lineTo(7,12);p.lineTo(9,14);p.moveTo(15,10);p.lineTo(17,12);p.lineTo(15,14);canvas.drawPath(p,paint);}

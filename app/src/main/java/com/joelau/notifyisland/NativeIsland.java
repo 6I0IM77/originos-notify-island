@@ -50,6 +50,8 @@ final class NativeIsland {
     private boolean cardVisible;
     private final Map<Object,IslandSwipePolicy> swipeSessions=new WeakHashMap<>();
     private java.lang.ref.WeakReference<IslandIconView> capsuleIcon=new java.lang.ref.WeakReference<>(null);
+    private java.lang.ref.WeakReference<MessageViews.ProgressRingView> progressRing=new java.lang.ref.WeakReference<>(null);
+    private java.lang.ref.WeakReference<TextView> progressPercent=new java.lang.ref.WeakReference<>(null);
     private final java.util.Map<Boolean,java.lang.ref.WeakReference<ViewGroup>> lastCapsule=new java.util.HashMap<>();
     void dumpIconDiagnostics(){
         IslandIconView icon=capsuleIcon.get();
@@ -689,20 +691,28 @@ final class NativeIsland {
     private View half(ViewGroup capsule,Object bean,EntryStore.Entry<Intent> e,boolean left)throws Exception{
         Object container=parentContainer.get(capsule);
         boolean pickup=PickupCodes.isPickupKey(e.key);
+        boolean download=e.payload.getIntExtra("download",0)!=0;
+        int downloadProgress=download?e.payload.getIntExtra("progress",0):-1;
+        boolean downloadIndeterminate=download&&e.payload.getBooleanExtra("progress_indeterminate",false);
         String courier=pickup?e.payload.getStringExtra("pickup_courier"):null;
-        android.graphics.Bitmap portrait=pickup?null:(usesPortrait()?avatar(e):null);
+        android.graphics.Bitmap portrait=(pickup||download)?null:(usesPortrait()?avatar(e):null);
         if(customBackground){
             android.graphics.Bitmap tintSource=portrait!=null?portrait:avatar(e);
             capsuleColors.put(container,IslandTint.capsule(IslandTint.of(ctx,e.pkg,tintSource)));
         }
-        String leftText=pickup?sender(e):sender(e),right=pickup?e.payload.getStringExtra("pickup_code"):rightText(e);
-        MessageDisplay style=pickup?MessageDisplay.CONTENT:displayMode();
+        String leftText=download||pickup?sender(e):sender(e),right=download?downloadText(e.payload):(pickup?e.payload.getStringExtra("pickup_code"):rightText(e));
+        MessageDisplay style=download||pickup?MessageDisplay.CONTENT:displayMode();
         LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->nativeDimension(capsuleHeight,container),left,e.pkg,leftText,right,portrait,style,
-                pickup?null:(host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null),
+                pickup||download?null:(host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null),
                 ()->!left&&otherIslandActivity()?officialHalfWidth(capsule,container):0,
                 pickup?IslandIcons.pickupDrawable(ctx,courier,e.pkg):null,
-                host.prefs.getBoolean("wide",false));
+                host.prefs.getBoolean("wide",false),downloadProgress,downloadIndeterminate);
         if(left)capsuleIcon=new java.lang.ref.WeakReference<>((IslandIconView)row.getChildAt(0));
+        if(download&&!left&&row.getChildCount()>=2){
+            View ring=row.getChildAt(0),pct=row.getChildAt(1);
+            if(ring instanceof MessageViews.ProgressRingView)progressRing=new java.lang.ref.WeakReference<>((MessageViews.ProgressRingView)ring);
+            if(pct instanceof TextView)progressPercent=new java.lang.ref.WeakReference<>((TextView)pct);
+        }
         lastCapsule.put(left,new java.lang.ref.WeakReference<>(capsule));
         final boolean isLeft=left;
         capsule.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{
@@ -712,6 +722,17 @@ final class NativeIsland {
             if(!size.equals(LAST_PILL_SIZE.get(key))){LAST_PILL_SIZE.put(key,size);
                 host.module.info("Pill width "+(isLeft?"left":"right")+": "+size);}
         });
+        if(download){
+            row.setOnClickListener(v->{
+                v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+                host.launchDownload(e);
+            });
+            row.setOnLongClickListener(v->{
+                v.performHapticFeedback(HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE);
+                host.launchDownload(e);return true;
+            });
+            return row;
+        }
         row.setOnClickListener(v->{
             v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
             // Collapsed tap expands the card; the expanded card itself launches the app.
@@ -777,9 +798,12 @@ final class NativeIsland {
         android.util.DisplayMetrics metrics=capsule.getResources().getDisplayMetrics();
         int screen=Math.min(metrics.widthPixels,metrics.heightPixels);
         int height=nativeDimension(capsuleHeight,container),cutout=nativeDimension(centerCutout,container);
-        Integer unread=host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null;
         boolean wide=host.prefs.getBoolean("wide",false);
         int fixedWidth=MessageViews.clampFixedWidth(host.prefs.getInt("wide_width",MessageViews.DEFAULT_FIXED_WIDTH));
+        if(e.payload.getIntExtra("download",0)!=0){
+            return MessageViews.downloadHalfWidth(ctx,screen,cutout,height,sender(e),wide,left,fixedWidth);
+        }
+        Integer unread=host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null;
         int width=MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,sender(e),rightText(e),displayMode(),unread,wide,left,fixedWidth);
         if(!halfWidthLogged){halfWidthLogged=true;host.module.info("Width basis left="+left+" screen="+screen+" cutout="+cutout+" height="+height+" mode="+displayMode()+" unread="+unread+" wide="+wide+" fixedWidth="+fixedWidth+" supplier="+width+" title=\""+sender(e)+"\" body=\""+rightText(e)+"\"");}
         return width;
@@ -788,6 +812,20 @@ final class NativeIsland {
     private MessageDisplay displayMode(){return MessageDisplay.read(host.prefs);}
     private boolean usesPortrait(){return displayMode().avatarLeft;}
     private String rightText(EntryStore.Entry<Intent> e){return displayMode().rightText(e.payload.getStringExtra("body"),sender(e),e.payload.getStringExtra("label"));}
+    private static String downloadText(Intent p){
+        boolean indeterminate=p.getBooleanExtra("progress_indeterminate",false);
+        return indeterminate?"下载中":DownloadStatus.percent(p.getIntExtra("progress",0),p.getIntExtra("progress_max",0),false)+"%";
+    }
+    /** Progress updates redraw the existing ring/text in place; no native re-notify or flicker. */
+    void updateDownloadProgress(int percent,boolean indeterminate){
+        Runnable update=()->{
+            MessageViews.ProgressRingView ring=progressRing==null?null:progressRing.get();
+            TextView pct=progressPercent==null?null:progressPercent.get();
+            if(ring!=null)ring.setProgress(percent,indeterminate);
+            if(pct!=null)pct.setText(indeterminate?"下载中":percent+"%");
+        };
+        if(Looper.myLooper()==Looper.getMainLooper())update.run();else host.main.post(update);
+    }
     private android.graphics.Bitmap avatar(EntryStore.Entry<Intent> e){return SenderAvatar.decode(e.payload.getByteArrayExtra(SenderAvatar.EXTRA));}
     /** Monotonic node token: every re-render looks like fresh content to the native controller. */
     private int nodeSeq;
@@ -806,13 +844,16 @@ final class NativeIsland {
         currentMainOurs=true;
         if(cleanup!=null)endHandoffCleanup(cleanup,"new module content");
         cardCapsule=null;openCard=null;cardVisible=false;
+        progressRing=new java.lang.ref.WeakReference<>(null);
+        progressPercent=new java.lang.ref.WeakReference<>(null);
         Object b=builderClass.getDeclaredConstructor().newInstance();
         Intent p=e.payload;boolean pickup=PickupCodes.isPickupKey(e.key);
+        boolean download=p.getIntExtra("download",0)!=0;
         // The pinned pickup must yield the main slot whenever an ordinary message is present.
         // If "messages stay" is enabled, it still applies to ordinary messages on their own;
         // while a pickup is pinned, the message is deliberately transient so it can hand the
         // main slot back to the pickup after its normal timeout.
-        boolean permanent=pickup||(host.prefs.getBoolean("permanent",false)&&!host.hasPickup());
+        boolean permanent=download||pickup||(host.prefs.getBoolean("permanent",false)&&!host.hasPickup());
         String pickupCode=pickup?p.getStringExtra("pickup_code"):null;
         call(b,"buildId",String.class,Wire.PREFIX+e.key);
         if(!originOs5)call(b,"buildNotificationId",String.class,Wire.PREFIX+e.key);
@@ -835,15 +876,15 @@ final class NativeIsland {
         call(b,"buildScene",String.class,"MMS");
         call(b,"buildLeftTemplate",int.class,1);
         call(b,"buildRightTemplate",int.class,4);
-        android.graphics.Bitmap portrait=pickup?null:(usesPortrait()?avatar(e):null);
-        android.graphics.drawable.Icon icon=pickup?IslandIcons.pickupIcon(ctx,p.getStringExtra("pickup_courier"),e.pkg)
-                :(portrait==null?appIcon(e.pkg):Icon.createWithBitmap(portrait));
+        android.graphics.Bitmap portrait=(pickup||download)?null:(usesPortrait()?avatar(e):null);
+        android.graphics.drawable.Icon icon=download?appIcon(e.pkg):(pickup?IslandIcons.pickupIcon(ctx,p.getStringExtra("pickup_courier"),e.pkg)
+                :(portrait==null?appIcon(e.pkg):Icon.createWithBitmap(portrait)));
         call(b,"buildLeftIcon",Icon.class,icon);
         String title=p.getStringExtra("title");if(title==null||title.isEmpty())title=p.getStringExtra("label");
-        MessageDisplay style=pickup?MessageDisplay.CONTENT:displayMode();
+        MessageDisplay style=(pickup||download)?MessageDisplay.CONTENT:displayMode();
         // 右侧显示消息内容时，联系人名字放在左侧；右侧显示名字时左侧只留图标。
-        call(b,"buildLeftContent",CharSequence.class,pickup?title:(style.iconOnlyLeft()?"":title));
-        call(b,"buildRightContent",CharSequence.class,pickup?pickupCode:rightText(e));
+        call(b,"buildLeftContent",CharSequence.class,download||pickup?title:(style.iconOnlyLeft()?"":title));
+        call(b,"buildRightContent",CharSequence.class,download?downloadText(p):(pickup?pickupCode:rightText(e)));
         call(b,"buildIslandClick",int.class,0);
         call(b,"buildClickIslandResp",PendingIntent.class,p.getParcelableExtra("click"));
         call(b,"buildTemplateCard",int.class,6);
@@ -867,6 +908,7 @@ final class NativeIsland {
     }
     void remove(String key)throws Exception{
         if(openCard!=null&&openCard.key.equals(key)){openCard=null;cardCapsule=null;}
+        progressRing=new java.lang.ref.WeakReference<>(null);progressPercent=new java.lang.ref.WeakReference<>(null);
         capsuleColors.clear();
         currentMainOurs=false;
         receiverClass.getMethod("deleteAtomIsland",String.class).invoke(receiver,Wire.PREFIX+key);

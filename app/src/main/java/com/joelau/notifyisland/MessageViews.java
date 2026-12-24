@@ -3,7 +3,10 @@ package com.joelau.notifyisland;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
@@ -42,6 +45,16 @@ final class MessageViews {
     static LinearLayout half(Context context,IntSupplier width,IntSupplier heightSource,boolean left,String pkg,
             String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread,
             java.util.function.IntSupplier hardCap,Drawable glyph,boolean fixed)throws Exception{
+        return half(context,width,heightSource,left,pkg,sender,right,portrait,mode,unread,hardCap,glyph,fixed,-1,false);
+    }
+    /**
+     * @param downloadProgress non-negative for a download progress half: the right side renders
+     *                         a circular ring plus percentage instead of the message text.
+     */
+    static LinearLayout half(Context context,IntSupplier width,IntSupplier heightSource,boolean left,String pkg,
+            String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread,
+            java.util.function.IntSupplier hardCap,Drawable glyph,boolean fixed,
+            int downloadProgress,boolean downloadIndeterminate)throws Exception{
         int height=heightSource.getAsInt();
         int edge=Math.round(height*.30f),gap=Math.round(height*.12f);
         final boolean badge=!left&&unread!=null;
@@ -59,6 +72,8 @@ final class MessageViews {
                     p.leftMargin=i==0?0:spacing;
                     if(child instanceof IslandIconView){p.width=Math.round(h*.60f);p.height=p.width;}
                     else if(child instanceof UnreadBadge count){p.height=Math.round(h*.44f);count.resize(h);}
+                    else if(child instanceof ProgressRingView ring){int size=ringSize(h);p.width=size;p.height=size;ring.resize(size);}
+                    else if(child instanceof DownloadPercent pct){p.width=percentWidth(context,h);}
                     else if(child instanceof TextSlot slot)slot.setTextSize(h);
                 }
                 super.onMeasure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));
@@ -68,6 +83,8 @@ final class MessageViews {
                 for(int i=0;i<getChildCount();i++){
                     View child=getChildAt(i);
                     int cw=child instanceof TextSlot slot?slot.requiredWidth()
+                            :child instanceof ProgressRingView?ringSize(h)
+                            :child instanceof DownloadPercent?percentWidth(context,h)
                             :Math.max(child.getMeasuredWidth(),child instanceof IslandIconView?Math.round(h*.60f):0);
                     needed+=(i==0?0:spacing)+cw;
                     kids.append('[').append(child.getClass().getSimpleName()).append(" mw=").append(child.getMeasuredWidth()).append(" req=").append(cw).append(']');
@@ -118,14 +135,49 @@ final class MessageViews {
             TextSlot slot=new TextSlot(context,capText(sender),height);
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-1,1);params.leftMargin=gap;row.addView(slot,params);
         }else if(!left){
-            TextSlot slot=new TextSlot(context,capText(right),height);
-            row.addView(slot,new LinearLayout.LayoutParams(0,-1,1));
-            if(unread!=null){
-                UnreadBadge count=new UnreadBadge(context,unread,height);
-                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,Math.round(height*.44f));params.leftMargin=gap;row.addView(count,params);
+            if(downloadProgress>=0){
+                ProgressRingView ring=new ProgressRingView(context,height,downloadProgress,downloadIndeterminate);
+                int ringSize=ringSize(height);
+                row.addView(ring,new LinearLayout.LayoutParams(ringSize,ringSize));
+                DownloadPercent pct=new DownloadPercent(context,height);
+                pct.setProgress(downloadProgress,downloadIndeterminate);
+                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(percentWidth(context,height),-1);
+                params.leftMargin=gap;row.addView(pct,params);
+            }else{
+                TextSlot slot=new TextSlot(context,capText(right),height);
+                row.addView(slot,new LinearLayout.LayoutParams(0,-1,1));
+                if(unread!=null){
+                    UnreadBadge count=new UnreadBadge(context,unread,height);
+                    LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,Math.round(height*.44f));params.leftMargin=gap;row.addView(count,params);
+                }
             }
         }
-        row.setContentDescription(sender+"，"+right);return row;
+        if(downloadProgress>=0){
+            String progress=downloadIndeterminate?"下载中":Math.max(0,Math.min(100,downloadProgress))+"%";
+            row.setContentDescription("正在下载，"+sender+"，"+progress);
+        }else row.setContentDescription(sender+"，"+right);
+        return row;
+    }
+    static int ringSize(int height){return Math.max(1,Math.round(height*.46f));}
+    static float downloadTextSize(int height){return height*.34f;}
+    /** Stable width for both "99%" and the indeterminate fallback, so updates never relayout. */
+    static int percentWidth(Context context,int height){
+        TextView probe=makeText(context,"100%",height);
+        probe.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,downloadTextSize(height));
+        probe.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
+        float value=android.text.Layout.getDesiredWidth("100%",probe.getPaint());
+        float waiting=android.text.Layout.getDesiredWidth("下载中",probe.getPaint());
+        return (int)Math.ceil(Math.max(value,waiting))+TEXT_SLACK_PX;
+    }
+    static int downloadHalfWidth(Context context,int screen,int cutout,int height,String title,
+            boolean wide,boolean left,int fixedWidth){
+        int maximum=halfWidth(screen,cutout,height,true);
+        if(wide)return fixedIslandWidth(screen,cutout,height,fixedWidth);
+        int edge=Math.round(height*.30f),gap=Math.round(height*.12f),icon=Math.round(height*.60f);
+        int need;
+        if(left)need=edge+icon+gap+textWidth(context,capText(title),height);
+        else need=edge+ringSize(height)+gap+percentWidth(context,height);
+        return Math.min(maximum,Math.max(height,need));
     }
 
     // Continuous ticker scroller. The text is laid out twice with the same
@@ -362,6 +414,76 @@ final class MessageViews {
             int size=Math.round(height*.44f),padding=Math.round(height*.12f);
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.24f);setMinWidth(size);
             setPadding(padding,0,padding,0);background.setCornerRadius(size/2f);
+        }
+    }
+    /** Circular download progress ring; determinate arc, or a rotating sweep while unknown. */
+    static final class ProgressRingView extends View {
+        private final Paint track=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint arc=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF box=new RectF();
+        private ValueAnimator spin;
+        private float rotation;
+        private int progress;
+        private boolean indeterminate;
+        ProgressRingView(Context context,int height,int progress,boolean indeterminate){
+            super(context);
+            track.setStyle(Paint.Style.STROKE);arc.setStyle(Paint.Style.STROKE);
+            track.setColor(0x40ffffff);arc.setColor(0xffffffff);
+            arc.setStrokeCap(Paint.Cap.ROUND);
+            resize(ringSize(height));
+            setProgress(progress,indeterminate);
+        }
+        void resize(int size){
+            float stroke=Math.max(2f,size*.11f);
+            track.setStrokeWidth(stroke);arc.setStrokeWidth(stroke);
+        }
+        void setProgress(int progress,boolean indeterminate){
+            this.progress=Math.max(0,Math.min(100,progress));
+            this.indeterminate=indeterminate;
+            if(indeterminate){
+                if(spin==null){
+                    spin=ValueAnimator.ofFloat(0f,360f);
+                    spin.setDuration(900L);spin.setRepeatCount(ValueAnimator.INFINITE);
+                    spin.setInterpolator(new LinearInterpolator());
+                    spin.addUpdateListener(a->{rotation=(Float)a.getAnimatedValue();invalidate();});
+                }
+                if(!spin.isStarted())spin.start();
+            }else if(spin!=null&&spin.isStarted())spin.cancel();
+            invalidate();
+        }
+        int getProgress(){return progress;}
+        boolean isIndeterminate(){return indeterminate;}
+        @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+            super.onSizeChanged(w,h,oldW,oldH);resize(Math.min(w,h));
+        }
+        @Override protected void onDraw(Canvas canvas){
+            float w=getWidth(),h=getHeight();
+            if(w<=0||h<=0)return;
+            float stroke=Math.max(2f,Math.min(w,h)*.11f);
+            float radius=Math.min(w,h)/2f-stroke/2f;
+            float cx=w/2f,cy=h/2f;
+            canvas.drawCircle(cx,cy,radius,track);
+            box.set(cx-radius,cy-radius,cx+radius,cy+radius);
+            if(indeterminate)canvas.drawArc(box,rotation,-100f,false,arc);
+            else if(progress>0)canvas.drawArc(box,-90f,360f*progress/100f,false,arc);
+        }
+        @Override protected void onDetachedFromWindow(){
+            super.onDetachedFromWindow();
+            if(spin!=null)spin.cancel();
+        }
+    }
+    /** Percentage beside the ring; fixed width avoids any capsule resize during updates. */
+    static final class DownloadPercent extends TextView {
+        DownloadPercent(Context context,int height){
+            super(context);
+            setTextColor(Color.WHITE);setIncludeFontPadding(false);setSingleLine(true);
+            setGravity(Gravity.CENTER);setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,downloadTextSize(height));
+        }
+        void setProgress(int percent,boolean indeterminate){
+            int value=Math.max(0,Math.min(100,percent));
+            setText(indeterminate?"下载中":value+"%");
+            setContentDescription(indeterminate?"下载中":"下载进度 "+value+"%");
         }
     }
     /** Actual rendered width of a clock string, used to reflow only when the timer grows. */
