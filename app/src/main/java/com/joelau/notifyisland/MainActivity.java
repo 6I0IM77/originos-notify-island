@@ -146,10 +146,8 @@ public final class MainActivity extends Activity implements App.Listener {
         lengthBlock.setVisibility(wideSwitch.isChecked()?View.VISIBLE:View.GONE);
         length.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int n,boolean user){lengthLabel.setText(fixedWidthPercent(n)+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){prefs.edit().putInt("wide_width",MessageViews.MIN_FIXED_WIDTH+s.getProgress()*MessageViews.FIXED_WIDTH_STEP).apply();reload();}});
         wideSwitch.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean("wide",checked).apply();lengthBlock.setVisibility(checked?View.VISIBLE:View.GONE);reload();});wideRow.setOnClickListener(v->wideSwitch.toggle());
-
-        section("消息岛 · 外观","原子岛的背景由谁绘制");
-        LinearLayout backgroundPanel=panel();
-        addSwitch(backgroundPanel,"palette","custom_bg","自定义原子岛背景","开启后胶囊按发送人头像或应用图标的环境色绘制，展开卡片沿用取色渐变；关闭后完全使用系统原生原子岛背景",false);
+        divider(display,72);
+        addSwitch(display,"palette","custom_bg","自定义原子岛背景","开启后胶囊按发送人头像或应用图标的环境色绘制，展开卡片沿用取色渐变；关闭后完全使用系统原生原子岛背景",false);
 
         section("下载岛","选中应用正在下载时，在原子岛显示下载进度");
         LinearLayout downloadPanel=panel();
