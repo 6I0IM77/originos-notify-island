@@ -34,7 +34,7 @@ final class IslandHost {
     private String downloadVisibleKey,downloadDismissedKey;
     private EntryStore.Entry<Intent> downloadEntry;
     private long downloadSeq;
-    private boolean downloadRingApplied=true,downloadPercentApplied=true;
+    private String downloadStyleApplied="ring";
     private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->main.post(this::settingsChanged);
     IslandHost(ModuleMain m,SharedPreferences p,ClassLoader cl){module=m;prefs=p;loader=cl;}
     boolean available(){return nativeIsland!=null&&!failed;}
@@ -284,8 +284,7 @@ final class IslandHost {
                     "download:"+generation,0,payload,generation,SystemClock.elapsedRealtime(),false);
             nativeIsland.show(entry,0);
             downloadVisibleKey=task.key;downloadEntry=entry;
-            downloadRingApplied=prefs.getBoolean("download_ring",true);
-            downloadPercentApplied=prefs.getBoolean("download_percent",true);
+            downloadStyleApplied=prefs.getString("download_style","ring");
             module.info("Download island pkg="+task.pkg+" progress="+task.percentText()+" title=\""+task.title+"\"");
         }catch(Throwable t){module.error("Show download island",t);}
     }
@@ -373,8 +372,8 @@ final class IslandHost {
             downloadVisibleKey=null;downloadEntry=null;
         }
         store.filter(scope);
-        boolean ringNow=prefs.getBoolean("download_ring",true),percentNow=prefs.getBoolean("download_percent",true);
-        if(downloadVisibleKey!=null&&(ringNow!=downloadRingApplied||percentNow!=downloadPercentApplied)){
+        String styleNow=prefs.getString("download_style","ring");
+        if(downloadVisibleKey!=null&&!styleNow.equals(downloadStyleApplied)){
             DownloadTask current=downloads.get(downloadVisibleKey);
             if(current!=null){
                 try{nativeIsland.remove(downloadVisibleKey);}catch(Throwable t){module.error("Refresh download island",t);}

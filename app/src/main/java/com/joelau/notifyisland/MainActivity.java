@@ -66,8 +66,7 @@ public final class MainActivity extends Activity implements App.Listener {
                     .putBoolean("call_contact_avatar",prefs.getBoolean("call_contact_avatar",true))
                     .putInt("call_settle_ms",prefs.getInt("call_settle_ms",300))
                     .putBoolean("download_island",prefs.getBoolean("download_island",true))
-                    .putBoolean("download_ring",prefs.getBoolean("download_ring",true))
-                    .putBoolean("download_percent",prefs.getBoolean("download_percent",true))
+                    .putString("download_style",prefs.getString("download_style","ring"))
                     .putBoolean("custom_bg",prefs.getBoolean("custom_bg",false))
                     .putBoolean("pickup_code",prefs.getBoolean("pickup_code",true))
                     .putInt("show_seconds",prefs.getInt("show_seconds",8)).putStringSet("scope_packages",new HashSet<>(prefs.getStringSet("scope_packages",Wire.DEFAULTS)))
@@ -114,14 +113,14 @@ public final class MainActivity extends Activity implements App.Listener {
         refresh.setOnClickListener(v->{if(service!=null){source="正在检测通知采集…";island="正在检测原子岛服务…";updateStatus();ping();}else Toast.makeText(this,"请先在 LSPosed 中启用模块并重启",Toast.LENGTH_SHORT).show();});stateHeading.addView(refresh);
         LinearLayout states=panel();moduleDot=new View(this);sourceDot=new View(this);islandDot=new View(this);
         status=statusRow(states,"模块",moduleDot);divider(states,18);sourceStatus=statusRow(states,"采集",sourceDot);divider(states,18);islandStatus=statusRow(states,"显示",islandDot);
+        divider(states,72);
+        LinearLayout apps=settingRow(states,"apps","选择应用",null);
+        LinearLayout appLines=(LinearLayout)apps.getChildAt(1);selectedLabel=text("",13,secondary,false);selectedLabel.setPadding(0,dp(5),0,0);appLines.addView(selectedLabel);updateSelected();
+        apps.addView(glyphView("chevron",secondary,20));apps.setBackground(ripple(Color.TRANSPARENT,24));apps.setOnClickListener(v->selectApps());
 
         section("消息岛 · 内容","决定胶囊里显示什么、显示多少");
 
         LinearLayout display=panel();
-        LinearLayout apps=settingRow(display,"apps","选择应用",null);
-        LinearLayout appLines=(LinearLayout)apps.getChildAt(1);selectedLabel=text("",13,secondary,false);selectedLabel.setPadding(0,dp(5),0,0);appLines.addView(selectedLabel);updateSelected();
-        apps.addView(glyphView("chevron",secondary,20));apps.setBackground(ripple(Color.TRANSPARENT,24));apps.setOnClickListener(v->selectApps());divider(display,72);
-
         MessageDisplay style=displayMode();
         leftIndex=style.avatarLeft?0:1;rightIndex=style.contentRight?1:0;
         leftOptions=displayOption(display,"avatar","左侧显示","优先显示联系人头像，取不到时退回应用图标",
@@ -133,24 +132,6 @@ public final class MainActivity extends Activity implements App.Listener {
                 i->{rightIndex=i;applyDisplay(leftIndex==0?MessageDisplay.LEFT_AVATAR:MessageDisplay.LEFT_ICON,i==0?MessageDisplay.RIGHT_NAME:MessageDisplay.RIGHT_CONTENT);});
         divider(display,72);
         addSwitch(display,"count","show_count","未读数量","在消息岛右侧显示消息数量",true);divider(display,72);
-        final LinearLayout downloadRow=settingRow(display,"download","下载岛","选中应用正在下载时，在原子岛显示下载进度");
-        final Switch downloadSwitch=toggle("下载岛",prefs.getBoolean("download_island",true));downloadRow.addView(downloadSwitch);divider(display,72);
-        final LinearLayout ringRow=subSettingRow(display,"显示圆环","在下载岛右侧显示圆环进度");
-        final Switch ringSwitch=toggle("显示圆环",prefs.getBoolean("download_ring",true));ringRow.addView(ringSwitch);divider(display,72);
-        final LinearLayout percentRow=subSettingRow(display,"显示百分比","在下载岛右侧显示百分比数字；两项都关闭时显示「下载中」");
-        final Switch percentSwitch=toggle("显示百分比",prefs.getBoolean("download_percent",true));percentRow.addView(percentSwitch);divider(display,72);
-        Runnable applySubState=()->{
-            boolean on=downloadSwitch.isChecked();
-            ringSwitch.setEnabled(on);ringSwitch.setAlpha(on?1f:.42f);ringRow.setEnabled(on);ringRow.setAlpha(on?1f:.42f);
-            percentSwitch.setEnabled(on);percentSwitch.setAlpha(on?1f:.42f);percentRow.setEnabled(on);percentRow.setAlpha(on?1f:.42f);
-        };
-        applySubState.run();
-        downloadSwitch.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean("download_island",checked).apply();applySubState.run();reload();});
-        downloadRow.setOnClickListener(v->downloadSwitch.toggle());
-        ringSwitch.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean("download_ring",checked).apply();reload();});
-        ringRow.setOnClickListener(v->{if(ringSwitch.isEnabled())ringSwitch.toggle();});
-        percentSwitch.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean("download_percent",checked).apply();reload();});
-        percentRow.setOnClickListener(v->{if(percentSwitch.isEnabled())percentSwitch.toggle();});
         LinearLayout wideRow=settingRow(display,"wide","固定原子岛长度","使用固定的胶囊尺寸，关闭后按内容自动适应；超出可用宽度的文字滚动显示");
         Switch wideSwitch=toggle("固定原子岛长度",prefs.getBoolean("wide",false));wideRow.addView(wideSwitch);
         LinearLayout lengthBlock=column();lengthBlock.setPadding(dp(18),dp(4),dp(18),dp(16));display.addView(lengthBlock);
@@ -165,10 +146,15 @@ public final class MainActivity extends Activity implements App.Listener {
         lengthBlock.setVisibility(wideSwitch.isChecked()?View.VISIBLE:View.GONE);
         length.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int n,boolean user){lengthLabel.setText(fixedWidthPercent(n)+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){prefs.edit().putInt("wide_width",MessageViews.MIN_FIXED_WIDTH+s.getProgress()*MessageViews.FIXED_WIDTH_STEP).apply();reload();}});
         wideSwitch.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean("wide",checked).apply();lengthBlock.setVisibility(checked?View.VISIBLE:View.GONE);reload();});wideRow.setOnClickListener(v->wideSwitch.toggle());
+        divider(display,72);
+        addSwitch(display,"palette","custom_bg","自定义原子岛背景","开启后胶囊按发送人头像或应用图标的环境色绘制，展开卡片沿用取色渐变；关闭后完全使用系统原生原子岛背景",false);
 
-        section("消息岛 · 外观","原子岛的背景由谁绘制");
-        LinearLayout backgroundPanel=panel();
-        addSwitch(backgroundPanel,"palette","custom_bg","自定义原子岛背景","开启后胶囊按发送人头像或应用图标的环境色绘制，展开卡片沿用取色渐变；关闭后完全使用系统原生原子岛背景",false);
+        section("下载岛","选中应用正在下载时，在原子岛显示下载进度");
+        LinearLayout downloadPanel=panel();
+        addSwitch(downloadPanel,"download","download_island","下载岛","选中应用正在下载时，在原子岛显示下载进度",true);divider(downloadPanel,72);
+        displayOption(downloadPanel,"ring","显示样式","右侧选择只显示圆环进度，或只显示百分比进度",
+                new String[]{"只显示圆环","只显示百分比"},"percent".equals(prefs.getString("download_style","ring"))?1:0,
+                i->{prefs.edit().putString("download_style",i==0?"ring":"percent").apply();reload();});
 
         section("通话岛 · 实时状态","微信、QQ 等第三方语音通话的岛内显示");
         LinearLayout callPanel=panel();
@@ -384,8 +370,7 @@ public final class MainActivity extends Activity implements App.Listener {
         LinearLayout row=row();row.setPadding(dp(18),dp(14),dp(18),dp(14));row.addView(dot,new LinearLayout.LayoutParams(dp(8),dp(8)));TextView title=text(label,13,secondary,false);title.setPadding(dp(12),0,dp(14),0);row.addView(title);
         TextView value=text("",13,foreground,true);value.setGravity(Gravity.END);row.addView(value,new LinearLayout.LayoutParams(0,-2,1));parent.addView(row);return value;
     }
-    /** 与其它设置行同一套图标+标题样式，下面是两选一的分段控件。 */
-    private TextView[] displayOption(LinearLayout parent,String glyph,String title,String detail,String[] labels,int selected,java.util.function.IntConsumer pick){
+        private TextView[] displayOption(LinearLayout parent,String glyph,String title,String detail,String[] labels,int selected,java.util.function.IntConsumer pick){
         LinearLayout block=column();block.setPadding(dp(18),dp(18),dp(18),dp(15));parent.addView(block,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout head=row();
         FrameLayout icon=new FrameLayout(this);icon.setBackground(shape(iconContainer,20,0));
@@ -420,14 +405,6 @@ public final class MainActivity extends Activity implements App.Listener {
         LinearLayout row=row();row.setPadding(dp(18),dp(16),dp(16),dp(16));row.setMinimumHeight(dp(76));FrameLayout icon=new FrameLayout(this);icon.setBackground(shape(iconContainer,20,0));icon.addView(glyphView(glyph,onIconContainer,22),new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));row.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(40)));
         LinearLayout lines=column();lines.setPadding(dp(14),0,dp(12),0);row.addView(lines,new LinearLayout.LayoutParams(0,-2,1));lines.addView(text(title,16,foreground,true));
         if(detail!=null){TextView description=text(detail,13,secondary,false);description.setPadding(0,dp(5),0,0);description.setLineSpacing(dp(2),1);lines.addView(description);}parent.addView(row);return row;
-    }
-    /** 二级附属开关：与主开关同卡片，缩进到主标题下方，不单独占用一个图标位。 */
-    private LinearLayout subSettingRow(LinearLayout parent,String title,String detail){
-        LinearLayout row=row();row.setPadding(dp(86),dp(11),dp(16),dp(11));row.setMinimumHeight(dp(58));
-        LinearLayout lines=column();row.addView(lines,new LinearLayout.LayoutParams(0,-2,1));
-        lines.addView(text(title,15,foreground,true));
-        if(detail!=null){TextView description=text(detail,12,secondary,false);description.setPadding(0,dp(3),0,0);description.setLineSpacing(dp(1),1);lines.addView(description);}
-        parent.addView(row);return row;
     }
     private void addSwitch(LinearLayout parent,String glyph,String key,String title,String detail,boolean def){
         LinearLayout row=settingRow(parent,glyph,title,detail);Switch control=toggle(title,prefs.getBoolean(key,def));row.addView(control);control.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean(key,checked).apply();if(key.equals("permanent"))updateTimer();reload();});row.setOnClickListener(v->control.toggle());
