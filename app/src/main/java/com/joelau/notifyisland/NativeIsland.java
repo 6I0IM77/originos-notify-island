@@ -711,7 +711,7 @@ final class NativeIsland {
                 ()->!left&&otherIslandActivity()?officialHalfWidth(capsule,container):0,
                 pickup?IslandIcons.pickupDrawable(ctx,courier,e.pkg):null,
                 host.prefs.getBoolean("wide",false),downloadProgress,downloadIndeterminate,downloadRing,downloadPercent,
-                downloadForeground());
+                download?downloadForeground(capsule):Color.WHITE);
         if(left)capsuleIcon=new java.lang.ref.WeakReference<>((IslandIconView)row.getChildAt(0));
         if(download&&!left){
             for(int i=0;i<row.getChildCount();i++){
@@ -820,11 +820,38 @@ final class NativeIsland {
         if(!halfWidthLogged){halfWidthLogged=true;host.module.info("Width basis left="+left+" screen="+screen+" cutout="+cutout+" height="+height+" mode="+displayMode()+" unread="+unread+" wide="+wide+" fixedWidth="+fixedWidth+" supplier="+width+" title=\""+sender(e)+"\" body=\""+rightText(e)+"\"");}
         return width;
     }
-    /** Custom capsule fills are always dark; the native light-theme capsule flips to dark glyphs. */
-    private int downloadForeground(){
+    /** Right-side download glyphs copy the same foreground colour used by the left label. */
+    private int downloadForeground(ViewGroup capsule){
         if(customBackground)return Color.WHITE;
-        int mode=ctx.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK;
-        return mode==android.content.res.Configuration.UI_MODE_NIGHT_YES?Color.WHITE:Color.BLACK;
+        Integer bg=capsuleBackgroundColor(capsule);
+        if(bg!=null){
+            double lum=(0.2126*Color.red(bg)+0.7152*Color.green(bg)+0.0722*Color.blue(bg))/255.0;
+            return lum>0.58?Color.BLACK:Color.WHITE;
+        }
+        return Color.WHITE;
+    }
+    private Integer capsuleBackgroundColor(ViewGroup capsule){
+        java.util.ArrayList<View> views=new java.util.ArrayList<>();
+        views.add(capsule);
+        try{Object container=parentContainer.get(capsule);if(container instanceof View)views.add((View)container);}catch(Throwable ignored){}
+        android.view.ViewParent p=capsule.getParent();
+        for(int i=0;i<3&&p instanceof View;i++){views.add((View)p);p=p.getParent();}
+        for(View v:views){
+            Integer c=drawableColor(v.getBackground());
+            if(c!=null)return c;
+        }
+        return null;
+    }
+    private Integer drawableColor(android.graphics.drawable.Drawable d){
+        if(d instanceof android.graphics.drawable.ColorDrawable){
+            int c=((android.graphics.drawable.ColorDrawable)d).getColor();
+            return (c>>>24)>128?c:null;
+        }
+        if(d instanceof android.graphics.drawable.GradientDrawable){
+            android.content.res.ColorStateList cs=((android.graphics.drawable.GradientDrawable)d).getColor();
+            if(cs!=null){int c=cs.getDefaultColor();if((c>>>24)>128)return c;}
+        }
+        return null;
     }
     private String sender(EntryStore.Entry<Intent> e){String s=e.payload.getStringExtra("title");return s==null||s.isEmpty()?e.payload.getStringExtra("label"):s;}
     private MessageDisplay displayMode(){return MessageDisplay.read(host.prefs);}

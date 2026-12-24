@@ -153,11 +153,13 @@ final class MessageViews {
         }
         if(left&&!mode.iconOnlyLeft()){
             TextSlot slot=new TextSlot(context,capText(sender),height);
+            if(downloadProgress>=0)slot.setTextColor(downloadForeground);
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-1,1);params.leftMargin=gap;row.addView(slot,params);
         }else if(!left){
             if(downloadProgress>=0){
                 if(!downloadRing&&!downloadPercent){
                     TextSlot slot=new TextSlot(context,capText("下载中"),height);
+                    slot.setTextColor(downloadForeground);
                     row.addView(slot,new LinearLayout.LayoutParams(0,-1,1));
                 }else{
                     if(downloadRing){
