@@ -700,18 +700,26 @@ final class NativeIsland {
             android.graphics.Bitmap tintSource=portrait!=null?portrait:avatar(e);
             capsuleColors.put(container,IslandTint.capsule(IslandTint.of(ctx,e.pkg,tintSource)));
         }
-        String leftText=download||pickup?sender(e):sender(e),right=download?downloadText(e.payload):(pickup?e.payload.getStringExtra("pickup_code"):rightText(e));
+        String downloadLabel=download?downloadLabel(e):sender(e);
+        String leftText=download?downloadLabel:(pickup?sender(e):sender(e)),right=download?downloadText(e.payload):(pickup?e.payload.getStringExtra("pickup_code"):rightText(e));
         MessageDisplay style=download||pickup?MessageDisplay.CONTENT:displayMode();
+        boolean downloadRing=host.prefs.getBoolean("download_ring",true);
+        boolean downloadPercent=host.prefs.getBoolean("download_percent",true);
         LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->nativeDimension(capsuleHeight,container),left,e.pkg,leftText,right,portrait,style,
                 pickup||download?null:(host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null),
                 ()->!left&&otherIslandActivity()?officialHalfWidth(capsule,container):0,
                 pickup?IslandIcons.pickupDrawable(ctx,courier,e.pkg):null,
-                host.prefs.getBoolean("wide",false),downloadProgress,downloadIndeterminate);
+                host.prefs.getBoolean("wide",false),downloadProgress,downloadIndeterminate,downloadRing,downloadPercent);
         if(left)capsuleIcon=new java.lang.ref.WeakReference<>((IslandIconView)row.getChildAt(0));
-        if(download&&!left&&row.getChildCount()>=2){
-            View ring=row.getChildAt(0),pct=row.getChildAt(1);
-            if(ring instanceof MessageViews.ProgressRingView)progressRing=new java.lang.ref.WeakReference<>((MessageViews.ProgressRingView)ring);
-            if(pct instanceof TextView)progressPercent=new java.lang.ref.WeakReference<>((TextView)pct);
+        if(download&&!left){
+            for(int i=0;i<row.getChildCount();i++){
+                View child=row.getChildAt(i);
+                if(child instanceof MessageViews.ProgressRingView){
+                    progressRing=new java.lang.ref.WeakReference<>((MessageViews.ProgressRingView)child);
+                }else if(child instanceof TextView&&!(child instanceof MessageViews.TextSlot)){
+                    progressPercent=new java.lang.ref.WeakReference<>((TextView)child);
+                }
+            }
         }
         lastCapsule.put(left,new java.lang.ref.WeakReference<>(capsule));
         final boolean isLeft=left;
@@ -801,7 +809,8 @@ final class NativeIsland {
         boolean wide=host.prefs.getBoolean("wide",false);
         int fixedWidth=MessageViews.clampFixedWidth(host.prefs.getInt("wide_width",MessageViews.DEFAULT_FIXED_WIDTH));
         if(e.payload.getIntExtra("download",0)!=0){
-            return MessageViews.downloadHalfWidth(ctx,screen,cutout,height,sender(e),wide,left,fixedWidth);
+            return MessageViews.downloadHalfWidth(ctx,screen,cutout,height,downloadLabel(e),wide,left,fixedWidth,
+                    host.prefs.getBoolean("download_ring",true),host.prefs.getBoolean("download_percent",true));
         }
         Integer unread=host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null;
         int width=MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,sender(e),rightText(e),displayMode(),unread,wide,left,fixedWidth);
@@ -812,6 +821,11 @@ final class NativeIsland {
     private MessageDisplay displayMode(){return MessageDisplay.read(host.prefs);}
     private boolean usesPortrait(){return displayMode().avatarLeft;}
     private String rightText(EntryStore.Entry<Intent> e){return displayMode().rightText(e.payload.getStringExtra("body"),sender(e),e.payload.getStringExtra("label"));}
+    private String downloadLabel(EntryStore.Entry<Intent> e){
+        String label=e.payload.getStringExtra("label");
+        if(label==null||label.isEmpty())label=sender(e);
+        return label;
+    }
     private static String downloadText(Intent p){
         boolean indeterminate=p.getBooleanExtra("progress_indeterminate",false);
         return indeterminate?"下载中":DownloadStatus.percent(p.getIntExtra("progress",0),p.getIntExtra("progress_max",0),false)+"%";
@@ -880,7 +894,8 @@ final class NativeIsland {
         android.graphics.drawable.Icon icon=download?appIcon(e.pkg):(pickup?IslandIcons.pickupIcon(ctx,p.getStringExtra("pickup_courier"),e.pkg)
                 :(portrait==null?appIcon(e.pkg):Icon.createWithBitmap(portrait)));
         call(b,"buildLeftIcon",Icon.class,icon);
-        String title=p.getStringExtra("title");if(title==null||title.isEmpty())title=p.getStringExtra("label");
+        String title=download?downloadLabel(e):p.getStringExtra("title");
+        if(title==null||title.isEmpty())title=p.getStringExtra("label");
         MessageDisplay style=(pickup||download)?MessageDisplay.CONTENT:displayMode();
         // 右侧显示消息内容时，联系人名字放在左侧；右侧显示名字时左侧只留图标。
         call(b,"buildLeftContent",CharSequence.class,download||pickup?title:(style.iconOnlyLeft()?"":title));

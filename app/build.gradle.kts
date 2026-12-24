@@ -7,7 +7,7 @@ android {
         applicationId = "com.joelau.notifyisland"
         minSdk = 35
         targetSdk = 36
-        versionCode = 88
+        versionCode = 89
         versionName = "1.0.4"
     }
     buildTypes {

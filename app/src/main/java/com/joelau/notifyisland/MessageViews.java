@@ -55,6 +55,17 @@ final class MessageViews {
             String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread,
             java.util.function.IntSupplier hardCap,Drawable glyph,boolean fixed,
             int downloadProgress,boolean downloadIndeterminate)throws Exception{
+        return half(context,width,heightSource,left,pkg,sender,right,portrait,mode,unread,hardCap,glyph,fixed,
+                downloadProgress,downloadIndeterminate,true,true);
+    }
+    /**
+     * @param downloadProgress non-negative for a download half; the right side renders the
+     *                         circular ring and/or percentage according to the two toggles.
+     */
+    static LinearLayout half(Context context,IntSupplier width,IntSupplier heightSource,boolean left,String pkg,
+            String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread,
+            java.util.function.IntSupplier hardCap,Drawable glyph,boolean fixed,
+            int downloadProgress,boolean downloadIndeterminate,boolean downloadRing,boolean downloadPercent)throws Exception{
         int height=heightSource.getAsInt();
         int edge=Math.round(height*.30f),gap=Math.round(height*.12f);
         final boolean badge=!left&&unread!=null;
@@ -136,13 +147,23 @@ final class MessageViews {
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-1,1);params.leftMargin=gap;row.addView(slot,params);
         }else if(!left){
             if(downloadProgress>=0){
-                ProgressRingView ring=new ProgressRingView(context,height,downloadProgress,downloadIndeterminate);
-                int ringSize=ringSize(height);
-                row.addView(ring,new LinearLayout.LayoutParams(ringSize,ringSize));
-                DownloadPercent pct=new DownloadPercent(context,height);
-                pct.setProgress(downloadProgress,downloadIndeterminate);
-                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(percentWidth(context,height),-1);
-                params.leftMargin=gap;row.addView(pct,params);
+                if(!downloadRing&&!downloadPercent){
+                    TextSlot slot=new TextSlot(context,capText("下载中"),height);
+                    row.addView(slot,new LinearLayout.LayoutParams(0,-1,1));
+                }else{
+                    if(downloadRing){
+                        ProgressRingView ring=new ProgressRingView(context,height,downloadProgress,downloadIndeterminate);
+                        int ringSize=ringSize(height);
+                        row.addView(ring,new LinearLayout.LayoutParams(ringSize,ringSize));
+                    }
+                    if(downloadPercent){
+                        DownloadPercent pct=new DownloadPercent(context,height);
+                        pct.setProgress(downloadProgress,downloadIndeterminate);
+                        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(percentWidth(context,height),-1);
+                        if(downloadRing)params.leftMargin=gap;
+                        row.addView(pct,params);
+                    }
+                }
             }else{
                 TextSlot slot=new TextSlot(context,capText(right),height);
                 row.addView(slot,new LinearLayout.LayoutParams(0,-1,1));
@@ -153,8 +174,10 @@ final class MessageViews {
             }
         }
         if(downloadProgress>=0){
-            String progress=downloadIndeterminate?"下载中":Math.max(0,Math.min(100,downloadProgress))+"%";
-            row.setContentDescription("正在下载，"+sender+"，"+progress);
+            if(downloadRing||downloadPercent){
+                String progress=downloadIndeterminate?"下载中":Math.max(0,Math.min(100,downloadProgress))+"%";
+                row.setContentDescription("正在下载，"+sender+"，"+progress);
+            }else row.setContentDescription("正在下载，"+sender);
         }else row.setContentDescription(sender+"，"+right);
         return row;
     }
@@ -171,12 +194,19 @@ final class MessageViews {
     }
     static int downloadHalfWidth(Context context,int screen,int cutout,int height,String title,
             boolean wide,boolean left,int fixedWidth){
+        return downloadHalfWidth(context,screen,cutout,height,title,wide,left,fixedWidth,true,true);
+    }
+    static int downloadHalfWidth(Context context,int screen,int cutout,int height,String title,
+            boolean wide,boolean left,int fixedWidth,boolean ring,boolean percent){
         int maximum=halfWidth(screen,cutout,height,true);
         if(wide)return fixedIslandWidth(screen,cutout,height,fixedWidth);
         int edge=Math.round(height*.30f),gap=Math.round(height*.12f),icon=Math.round(height*.60f);
         int need;
         if(left)need=edge+icon+gap+textWidth(context,capText(title),height);
-        else need=edge+ringSize(height)+gap+percentWidth(context,height);
+        else if(ring&&percent)need=edge+ringSize(height)+gap+percentWidth(context,height);
+        else if(ring)need=edge+ringSize(height);
+        else if(percent)need=edge+percentWidth(context,height);
+        else need=edge+textWidth(context,capText("下载中"),height);
         return Math.min(maximum,Math.max(height,need));
     }
 

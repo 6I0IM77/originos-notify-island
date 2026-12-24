@@ -34,6 +34,7 @@ final class IslandHost {
     private String downloadVisibleKey,downloadDismissedKey;
     private EntryStore.Entry<Intent> downloadEntry;
     private long downloadSeq;
+    private boolean downloadRingApplied=true,downloadPercentApplied=true;
     private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->main.post(this::settingsChanged);
     IslandHost(ModuleMain m,SharedPreferences p,ClassLoader cl){module=m;prefs=p;loader=cl;}
     boolean available(){return nativeIsland!=null&&!failed;}
@@ -283,6 +284,8 @@ final class IslandHost {
                     "download:"+generation,0,payload,generation,SystemClock.elapsedRealtime(),false);
             nativeIsland.show(entry,0);
             downloadVisibleKey=task.key;downloadEntry=entry;
+            downloadRingApplied=prefs.getBoolean("download_ring",true);
+            downloadPercentApplied=prefs.getBoolean("download_percent",true);
             module.info("Download island pkg="+task.pkg+" progress="+task.percentText()+" title=\""+task.title+"\"");
         }catch(Throwable t){module.error("Show download island",t);}
     }
@@ -370,6 +373,15 @@ final class IslandHost {
             downloadVisibleKey=null;downloadEntry=null;
         }
         store.filter(scope);
+        boolean ringNow=prefs.getBoolean("download_ring",true),percentNow=prefs.getBoolean("download_percent",true);
+        if(downloadVisibleKey!=null&&(ringNow!=downloadRingApplied||percentNow!=downloadPercentApplied)){
+            DownloadTask current=downloads.get(downloadVisibleKey);
+            if(current!=null){
+                try{nativeIsland.remove(downloadVisibleKey);}catch(Throwable t){module.error("Refresh download island",t);}
+                downloadVisibleKey=null;downloadEntry=null;
+                showDownload(current);return;
+            }
+        }
         if(downloadVisibleKey==null&&!downloads.isEmpty()){
             DownloadTask next=null;for(DownloadTask task:downloads.values())next=task;
             if(next!=null&&!next.key.equals(downloadDismissedKey)){showDownload(next);return;}

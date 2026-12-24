@@ -86,6 +86,34 @@ public class DownloadIslandTest {
         assertEquals(ringWidth,ring.getWidth());assertEquals(percentWidth,pct.getWidth());
         assertTrue(row.getContentDescription().toString().contains("正在下载"));
     }
+    private LinearLayout rightWithToggles(boolean ring,boolean percent)throws Exception{
+        return MessageViews.half(context(),310,70,false,"com.example.browser","浏览器","45%",null,
+                MessageDisplay.CONTENT,null,()->0,null,false,45,false,ring,percent);
+    }
+    @Test public void ringAndPercentCanBeToggledIndependently()throws Exception{
+        LinearLayout ringOnly=layout(rightWithToggles(true,false),310,70);
+        assertEquals(1,ringOnly.getChildCount());
+        assertTrue(ringOnly.getChildAt(0) instanceof MessageViews.ProgressRingView);
+        LinearLayout percentOnly=layout(rightWithToggles(false,true),310,70);
+        assertEquals(1,percentOnly.getChildCount());
+        assertTrue(percentOnly.getChildAt(0) instanceof MessageViews.DownloadPercent);
+        assertEquals("45%",((TextView)percentOnly.getChildAt(0)).getText().toString());
+        LinearLayout neither=layout(rightWithToggles(false,false),310,70);
+        assertEquals(1,neither.getChildCount());
+        assertTrue(neither.getChildAt(0) instanceof MessageViews.TextSlot);
+        assertTrue(((TextView)neither.getChildAt(0)).getText().toString().startsWith("下载中"));
+
+        int h=70;
+        int both=MessageViews.downloadHalfWidth(context(),1080,100,h,"浏览器",false,false,
+                MessageViews.DEFAULT_FIXED_WIDTH,true,true);
+        int ring=MessageViews.downloadHalfWidth(context(),1080,100,h,"浏览器",false,false,
+                MessageViews.DEFAULT_FIXED_WIDTH,true,false);
+        int pct=MessageViews.downloadHalfWidth(context(),1080,100,h,"浏览器",false,false,
+                MessageViews.DEFAULT_FIXED_WIDTH,false,true);
+        int none=MessageViews.downloadHalfWidth(context(),1080,100,h,"浏览器",false,false,
+                MessageViews.DEFAULT_FIXED_WIDTH,false,false);
+        assertTrue(both>ring);assertTrue(both>pct);assertTrue(ring>0);assertTrue(pct>0);assertTrue(none>0);
+    }
     @Test public void leftHalfShowsFileTitleAndAdaptiveWidthReservesRing(){
         try{
             LinearLayout left=layout(half("电影.mkv",true,45,false),310,70);
