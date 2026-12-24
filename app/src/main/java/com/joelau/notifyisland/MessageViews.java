@@ -66,6 +66,15 @@ final class MessageViews {
             String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread,
             java.util.function.IntSupplier hardCap,Drawable glyph,boolean fixed,
             int downloadProgress,boolean downloadIndeterminate,boolean downloadRing,boolean downloadPercent)throws Exception{
+        return half(context,width,heightSource,left,pkg,sender,right,portrait,mode,unread,hardCap,glyph,fixed,
+                downloadProgress,downloadIndeterminate,downloadRing,downloadPercent,Color.WHITE);
+    }
+    /** Download glyphs follow the capsule foreground: white on dark, black on a light island. */
+    static LinearLayout half(Context context,IntSupplier width,IntSupplier heightSource,boolean left,String pkg,
+            String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread,
+            java.util.function.IntSupplier hardCap,Drawable glyph,boolean fixed,
+            int downloadProgress,boolean downloadIndeterminate,boolean downloadRing,boolean downloadPercent,
+            int downloadForeground)throws Exception{
         int height=heightSource.getAsInt();
         int edge=Math.round(height*.30f),gap=Math.round(height*.12f);
         final boolean badge=!left&&unread!=null;
@@ -152,12 +161,12 @@ final class MessageViews {
                     row.addView(slot,new LinearLayout.LayoutParams(0,-1,1));
                 }else{
                     if(downloadRing){
-                        ProgressRingView ring=new ProgressRingView(context,height,downloadProgress,downloadIndeterminate);
+                        ProgressRingView ring=new ProgressRingView(context,height,downloadProgress,downloadIndeterminate,downloadForeground);
                         int ringSize=ringSize(height);
                         row.addView(ring,new LinearLayout.LayoutParams(ringSize,ringSize));
                     }
                     if(downloadPercent){
-                        DownloadPercent pct=new DownloadPercent(context,height);
+                        DownloadPercent pct=new DownloadPercent(context,height,downloadForeground);
                         pct.setProgress(downloadProgress,downloadIndeterminate);
                         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(percentWidth(context,height),-1);
                         if(downloadRing)params.leftMargin=gap;
@@ -456,9 +465,12 @@ final class MessageViews {
         private int progress;
         private boolean indeterminate;
         ProgressRingView(Context context,int height,int progress,boolean indeterminate){
+            this(context,height,progress,indeterminate,Color.WHITE);
+        }
+        ProgressRingView(Context context,int height,int progress,boolean indeterminate,int foreground){
             super(context);
             track.setStyle(Paint.Style.STROKE);arc.setStyle(Paint.Style.STROKE);
-            track.setColor(0x40ffffff);arc.setColor(0xffffffff);
+            track.setColor((foreground&0x00ffffff)|0x40000000);arc.setColor(foreground);
             arc.setStrokeCap(Paint.Cap.ROUND);
             resize(ringSize(height));
             setProgress(progress,indeterminate);
@@ -505,8 +517,11 @@ final class MessageViews {
     /** Percentage beside the ring; fixed width avoids any capsule resize during updates. */
     static final class DownloadPercent extends TextView {
         DownloadPercent(Context context,int height){
+            this(context,height,Color.WHITE);
+        }
+        DownloadPercent(Context context,int height,int foreground){
             super(context);
-            setTextColor(Color.WHITE);setIncludeFontPadding(false);setSingleLine(true);
+            setTextColor(foreground);setIncludeFontPadding(false);setSingleLine(true);
             setGravity(Gravity.CENTER);setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,downloadTextSize(height));
         }

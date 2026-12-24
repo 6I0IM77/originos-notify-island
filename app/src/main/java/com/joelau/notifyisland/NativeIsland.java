@@ -709,7 +709,8 @@ final class NativeIsland {
                 pickup||download?null:(host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null),
                 ()->!left&&otherIslandActivity()?officialHalfWidth(capsule,container):0,
                 pickup?IslandIcons.pickupDrawable(ctx,courier,e.pkg):null,
-                host.prefs.getBoolean("wide",false),downloadProgress,downloadIndeterminate,downloadRing,downloadPercent);
+                host.prefs.getBoolean("wide",false),downloadProgress,downloadIndeterminate,downloadRing,downloadPercent,
+                downloadForeground());
         if(left)capsuleIcon=new java.lang.ref.WeakReference<>((IslandIconView)row.getChildAt(0));
         if(download&&!left){
             for(int i=0;i<row.getChildCount();i++){
@@ -817,6 +818,12 @@ final class NativeIsland {
         int width=MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,sender(e),rightText(e),displayMode(),unread,wide,left,fixedWidth);
         if(!halfWidthLogged){halfWidthLogged=true;host.module.info("Width basis left="+left+" screen="+screen+" cutout="+cutout+" height="+height+" mode="+displayMode()+" unread="+unread+" wide="+wide+" fixedWidth="+fixedWidth+" supplier="+width+" title=\""+sender(e)+"\" body=\""+rightText(e)+"\"");}
         return width;
+    }
+    /** Custom capsule fills are always dark; the native light-theme capsule flips to dark glyphs. */
+    private int downloadForeground(){
+        if(customBackground)return Color.WHITE;
+        int mode=ctx.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        return mode==android.content.res.Configuration.UI_MODE_NIGHT_YES?Color.WHITE:Color.BLACK;
     }
     private String sender(EntryStore.Entry<Intent> e){String s=e.payload.getStringExtra("title");return s==null||s.isEmpty()?e.payload.getStringExtra("label"):s;}
     private MessageDisplay displayMode(){return MessageDisplay.read(host.prefs);}
