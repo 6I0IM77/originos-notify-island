@@ -133,9 +133,24 @@ public final class MainActivity extends Activity implements App.Listener {
                 i->{rightIndex=i;applyDisplay(leftIndex==0?MessageDisplay.LEFT_AVATAR:MessageDisplay.LEFT_ICON,i==0?MessageDisplay.RIGHT_NAME:MessageDisplay.RIGHT_CONTENT);});
         divider(display,72);
         addSwitch(display,"count","show_count","未读数量","在消息岛右侧显示消息数量",true);divider(display,72);
-        addSwitch(display,"download","download_island","下载岛","选中应用正在下载时，在原子岛显示下载进度；右侧圆环和百分比可分别开关",true);divider(display,72);
-        addSwitch(display,"ring","download_ring","显示圆环","在下载岛右侧显示圆环进度",true);divider(display,72);
-        addSwitch(display,"percent","download_percent","显示百分比","在下载岛右侧显示百分比数字；两项都关闭时显示「下载中」",true);divider(display,72);
+        final LinearLayout downloadRow=settingRow(display,"download","下载岛","选中应用正在下载时，在原子岛显示下载进度");
+        final Switch downloadSwitch=toggle("下载岛",prefs.getBoolean("download_island",true));downloadRow.addView(downloadSwitch);divider(display,72);
+        final LinearLayout ringRow=subSettingRow(display,"显示圆环","在下载岛右侧显示圆环进度");
+        final Switch ringSwitch=toggle("显示圆环",prefs.getBoolean("download_ring",true));ringRow.addView(ringSwitch);divider(display,72);
+        final LinearLayout percentRow=subSettingRow(display,"显示百分比","在下载岛右侧显示百分比数字；两项都关闭时显示「下载中」");
+        final Switch percentSwitch=toggle("显示百分比",prefs.getBoolean("download_percent",true));percentRow.addView(percentSwitch);divider(display,72);
+        Runnable applySubState=()->{
+            boolean on=downloadSwitch.isChecked();
+            ringSwitch.setEnabled(on);ringSwitch.setAlpha(on?1f:.42f);ringRow.setEnabled(on);ringRow.setAlpha(on?1f:.42f);
+            percentSwitch.setEnabled(on);percentSwitch.setAlpha(on?1f:.42f);percentRow.setEnabled(on);percentRow.setAlpha(on?1f:.42f);
+        };
+        applySubState.run();
+        downloadSwitch.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean("download_island",checked).apply();applySubState.run();reload();});
+        downloadRow.setOnClickListener(v->downloadSwitch.toggle());
+        ringSwitch.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean("download_ring",checked).apply();reload();});
+        ringRow.setOnClickListener(v->{if(ringSwitch.isEnabled())ringSwitch.toggle();});
+        percentSwitch.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean("download_percent",checked).apply();reload();});
+        percentRow.setOnClickListener(v->{if(percentSwitch.isEnabled())percentSwitch.toggle();});
         LinearLayout wideRow=settingRow(display,"wide","固定原子岛长度","使用固定的胶囊尺寸，关闭后按内容自动适应；超出可用宽度的文字滚动显示");
         Switch wideSwitch=toggle("固定原子岛长度",prefs.getBoolean("wide",false));wideRow.addView(wideSwitch);
         LinearLayout lengthBlock=column();lengthBlock.setPadding(dp(18),dp(4),dp(18),dp(16));display.addView(lengthBlock);
@@ -405,6 +420,14 @@ public final class MainActivity extends Activity implements App.Listener {
         LinearLayout row=row();row.setPadding(dp(18),dp(16),dp(16),dp(16));row.setMinimumHeight(dp(76));FrameLayout icon=new FrameLayout(this);icon.setBackground(shape(iconContainer,20,0));icon.addView(glyphView(glyph,onIconContainer,22),new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));row.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(40)));
         LinearLayout lines=column();lines.setPadding(dp(14),0,dp(12),0);row.addView(lines,new LinearLayout.LayoutParams(0,-2,1));lines.addView(text(title,16,foreground,true));
         if(detail!=null){TextView description=text(detail,13,secondary,false);description.setPadding(0,dp(5),0,0);description.setLineSpacing(dp(2),1);lines.addView(description);}parent.addView(row);return row;
+    }
+    /** 二级附属开关：与主开关同卡片，缩进到主标题下方，不单独占用一个图标位。 */
+    private LinearLayout subSettingRow(LinearLayout parent,String title,String detail){
+        LinearLayout row=row();row.setPadding(dp(86),dp(11),dp(16),dp(11));row.setMinimumHeight(dp(58));
+        LinearLayout lines=column();row.addView(lines,new LinearLayout.LayoutParams(0,-2,1));
+        lines.addView(text(title,15,foreground,true));
+        if(detail!=null){TextView description=text(detail,12,secondary,false);description.setPadding(0,dp(3),0,0);description.setLineSpacing(dp(1),1);lines.addView(description);}
+        parent.addView(row);return row;
     }
     private void addSwitch(LinearLayout parent,String glyph,String key,String title,String detail,boolean def){
         LinearLayout row=settingRow(parent,glyph,title,detail);Switch control=toggle(title,prefs.getBoolean(key,def));row.addView(control);control.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean(key,checked).apply();if(key.equals("permanent"))updateTimer();reload();});row.setOnClickListener(v->control.toggle());
