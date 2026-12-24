@@ -703,8 +703,8 @@ final class NativeIsland {
         String downloadLabel=download?downloadLabel(e):sender(e);
         String leftText=download?downloadLabel:(pickup?sender(e):sender(e)),right=download?downloadText(e.payload):(pickup?e.payload.getStringExtra("pickup_code"):rightText(e));
         MessageDisplay style=download||pickup?MessageDisplay.CONTENT:displayMode();
-        boolean downloadRing=host.prefs.getBoolean("download_ring",true);
-        boolean downloadPercent=host.prefs.getBoolean("download_percent",true);
+        boolean downloadPercent="percent".equals(host.prefs.getString("download_style","ring"));
+        boolean downloadRing=!downloadPercent;
         LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->nativeDimension(capsuleHeight,container),left,e.pkg,leftText,right,portrait,style,
                 pickup||download?null:(host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null),
                 ()->!left&&otherIslandActivity()?officialHalfWidth(capsule,container):0,
@@ -809,8 +809,9 @@ final class NativeIsland {
         boolean wide=host.prefs.getBoolean("wide",false);
         int fixedWidth=MessageViews.clampFixedWidth(host.prefs.getInt("wide_width",MessageViews.DEFAULT_FIXED_WIDTH));
         if(e.payload.getIntExtra("download",0)!=0){
+            boolean downloadPercent="percent".equals(host.prefs.getString("download_style","ring"));
             return MessageViews.downloadHalfWidth(ctx,screen,cutout,height,downloadLabel(e),wide,left,fixedWidth,
-                    host.prefs.getBoolean("download_ring",true),host.prefs.getBoolean("download_percent",true));
+                    !downloadPercent,downloadPercent);
         }
         Integer unread=host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null;
         int width=MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,sender(e),rightText(e),displayMode(),unread,wide,left,fixedWidth);
