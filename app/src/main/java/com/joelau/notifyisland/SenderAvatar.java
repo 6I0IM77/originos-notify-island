@@ -62,6 +62,15 @@ final class SenderAvatar {
                 if(portrait==null)portrait=legacyAvatar(systemContext,appContext,extras);
             }
         }
+        // Newer OriginOS/WeChat cards can paint the contact avatar only inside custom
+        // RemoteViews, for messages as well as calls. Use the largest real image as a
+        // last resort when no standard Person/large-icon field was populated.
+        if(portrait==null)portrait=remoteAvatar(systemContext,notification);
+        // Some foreground/system call cards only expose the app logo as largeIcon or as the
+        // largest image in their template. That is not the contact avatar; leave it null so
+        // the call island can fall back to a cached contact avatar instead of showing WeChat's logo.
+        if(portrait!=null&&callNotification(notification,extras)
+                &&isPackageIcon(systemContext,pkg,portrait))return null;
         return portrait;
     }
     private static Person newestPerson(Bundle extras){
@@ -168,6 +177,34 @@ final class SenderAvatar {
         return best;
     }
     private static Icon largeIcon(Notification n){try{return n.getLargeIcon();}catch(RuntimeException ignored){return null;}}
+    /** True when the extracted bitmap is effectively the package's own launcher icon. */
+    static boolean isPackageIcon(Context system,String pkg,byte[] encoded){
+        if(system==null||pkg==null||encoded==null||encoded.length==0)return false;
+        Bitmap candidate=null,appBitmap=null;
+        try{
+            candidate=BitmapFactory.decodeByteArray(encoded,0,encoded.length);
+            if(candidate==null)return false;
+            Drawable app=system.getPackageManager().getApplicationIcon(pkg);
+            if(app==null)return false;
+            Drawable copy=app.getConstantState()!=null?app.getConstantState().newDrawable():app;
+            byte[] appBytes=encode(copy);
+            if(appBytes==null)return false;
+            appBitmap=BitmapFactory.decodeByteArray(appBytes,0,appBytes.length);
+            if(appBitmap==null)return false;
+            int step=6;long diff=0;int samples=0;
+            for(int y=0;y<SIDE;y+=step)for(int x=0;x<SIDE;x+=step){
+                int a=candidate.getPixel(x,y),b=appBitmap.getPixel(x,y);
+                diff+=Math.abs(Color.red(a)-Color.red(b))+Math.abs(Color.green(a)-Color.green(b))
+                        +Math.abs(Color.blue(a)-Color.blue(b))+Math.abs(Color.alpha(a)-Color.alpha(b));
+                samples+=4;
+            }
+            return samples>0&&diff/(float)samples<24f;
+        }catch(Throwable ignored){return false;}
+        finally{
+            if(candidate!=null)candidate.recycle();
+            if(appBitmap!=null)appBitmap.recycle();
+        }
+    }
     private static byte[] personAvatar(Context system,Context app,Person person){
         return person==null?null:iconAvatar(system,app,person.getIcon());
     }

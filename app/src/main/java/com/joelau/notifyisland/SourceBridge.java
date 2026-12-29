@@ -387,7 +387,8 @@ final class SourceBridge {
             .putExtra("conversation",conversation).putExtra("title",title).putExtra("body",body)
             .putExtra("label",label).putExtra("number",number).putExtra("fingerprint",fingerprint)
             .putExtra("postTime",s.getPostTime()).putExtra("click",n.contentIntent)
-            .putExtra("call",callLike(n)?1:0).putExtra("call_type",callType(x));
+            .putExtra("call",callLike(n)?1:0).putExtra("call_type",callType(x))
+            .putExtra("call_fullscreen",n.fullScreenIntent!=null?1:0);
         if(download!=null){
             String[] target=downloadTargetFor(s.getKey(),title,body,s.getPackageName());
             if(target!=null){out.putExtra("download_label",target[0]).putExtra("download_pkg",target[1]);}

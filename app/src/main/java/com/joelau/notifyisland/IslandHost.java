@@ -252,11 +252,19 @@ final class IslandHost {
             EntryStore.Entry<Intent> refreshed=store.refresh(key,i);
             if(!call&&store.active()==refreshed)e=refreshed;
         }
+        // Keep the latest contact face in memory even after the chat notification is cleared
+        // (for example when WeChat is opened before an incoming call).
+        if(!call){
+            byte[] portrait=i.getByteArrayExtra(SenderAvatar.EXTRA);
+            if(portrait!=null)calls.rememberAvatar(pkg,i.getStringExtra("title"),i.getStringExtra("body"),
+                    i.getStringExtra("alt"),portrait);
+        }
         // A VoIP call notification is captured only so the call island can read its peer name,
         // portrait and phase; it must not appear as a second message pill or a badge.
         if(call){
             calls.onCallNotice(pkg,i.getStringExtra("title"),i.getStringExtra("body"),
-                    i.getStringExtra("alt"),i.getByteArrayExtra(SenderAvatar.EXTRA));
+                    i.getStringExtra("alt"),i.getByteArrayExtra(SenderAvatar.EXTRA),
+                    i.getIntExtra("call_fullscreen",0)!=0);
             return;
         }
         if(e==null){
