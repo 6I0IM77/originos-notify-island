@@ -166,6 +166,7 @@ final class IslandHost {
         pickupPrefs.edit().remove("code").remove("station").remove("label")
                 .remove("pkg").remove("courier").remove("expire_at").apply();
         module.info("Pickup island cleared");
+        restoreLowPriorityIsland();
     }
     EntryStore.Entry<Intent> entryForId(String id){
         if(id==null)return null;
@@ -346,9 +347,28 @@ final class IslandHost {
         }
         EntryStore.Entry<Intent> active=store.active();
         if(active!=null){try{show(active);}catch(Throwable t){fail(t);}return;}
-        if(pickupEntry!=null&&pickupKey!=null){
-            try{module.info("Download ended; pickup stays visible");}catch(Throwable ignored){}
-        }
+        // No transient message is waiting: bring the persistent call/pickup island back from
+        // the side ball into the main capsule (charging restores itself through its own hook).
+        restoreLowPriorityIsland();
+    }
+    /** Called after a persistent low-priority island (call/pickup) is removed. */
+    void onLowPriorityIslandRemoved(String key){restoreLowPriorityIsland();}
+    /**
+     * Transient download/message islands always outrank persistent call, pickup and charging
+     * islands. Once no transient island owns the main slot, put the remaining persistent module
+     * island back where it was: keep a low island that is already main untouched, otherwise
+     * re-assert call first and pickup second (the native rank is call/pickup 3, charging 9).
+     */
+    private void restoreLowPriorityIsland(){
+        if(failed||nativeIsland==null||!prefs.getBoolean("enabled",true))return;
+        if(downloadVisibleKey!=null||visibleKey!=null)return;
+        try{
+            String main=nativeIsland.mainIslandKey();
+            if(("call".equals(main)&&nativeIsland.callIslandActive())
+                    ||(pickupKey!=null&&pickupKey.equals(main)))return;
+            if(nativeIsland.callIslandActive()){nativeIsland.restoreCallIsland();return;}
+            if(pickupEntry!=null&&pickupKey!=null)nativeIsland.show(pickupEntry,0);
+        }catch(Throwable t){module.error("Restore lower-priority island",t);}
     }
     void launchDownload(EntryStore.Entry<Intent> e){
         android.app.PendingIntent pi=e.payload.getParcelableExtra("click");
@@ -446,13 +466,10 @@ final class IslandHost {
             try{nativeIsland.resetCardMotion();}catch(Throwable t){module.error("Reset card motion",t);}
             try{nativeIsland.clearCapsuleBackgrounds();}catch(Throwable t){module.error("Clear capsule",t);}
         }
-        boolean removedMessage=visibleKey!=null;
         if(visibleKey!=null){try{nativeIsland.remove(visibleKey);}catch(Throwable t){module.error("Remove island",t);}visibleKey=null;}
-        if(removedMessage&&pickupEntry!=null&&pickupKey!=null){
-            // The message was the main island while the pinned pickup sat on the left.
-            // Re-assert the pickup so it returns to the main slot instead of staying hidden.
-            try{nativeIsland.show(pickupEntry,0);}catch(Throwable t){module.error("Restore pickup",t);}
-        }
+        // The transient island that owned the main slot is gone: return call/pickup to the
+        // main capsule (or leave whichever low-priority island is already there untouched).
+        restoreLowPriorityIsland();
     }
     /**
      * A tap on the call pill should land on the app's live call page, including when the call
@@ -578,9 +595,7 @@ final class IslandHost {
         // keep fingerprints and unread counts, and never cancel the notification.
         if(entry!=null&&Objects.equals(visibleKey,entry.key)&&store.expire(entry.key,entry.generation)){
             ++alarmVersion;visibleKey=null;
-            if(pickupEntry!=null&&pickupKey!=null){
-                try{nativeIsland.show(pickupEntry,0);}catch(Throwable t){module.error("Restore pickup after swipe",t);}
-            }
+            restoreLowPriorityIsland();
             module.info("Island dismissed by native swipe");
         }
     }

@@ -21,6 +21,9 @@ import io.github.libxposed.service.XposedService;
 public final class MainActivity extends Activity implements App.Listener {
     private SharedPreferences prefs;
     private LinearLayout content,timer;
+    private ScrollView settingsScroll;
+    private int savedScrollY;
+    private boolean scrollPending;
     private TextView status,sourceStatus,islandStatus,selectedLabel,timeLabel,enabledTitle;
     private View moduleDot,sourceDot,islandDot;
     private SeekBar time;
@@ -86,8 +89,19 @@ public final class MainActivity extends Activity implements App.Listener {
         surfaceHigh=MonetColors.surfaceContainerHigh(this,dark);surfaceHighest=MonetColors.surfaceContainerHighest(this,dark);
         secondaryContainer=MonetColors.secondaryContainer(this,dark);onSecondaryContainer=MonetColors.onSecondaryContainer(this,dark);
         iconContainer=MonetColors.primaryContainer(this,dark);onIconContainer=MonetColors.onPrimaryContainer(this,dark);iconTint=onIconContainer;
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);scroll.setVerticalScrollBarEnabled(false);scroll.setBackgroundColor(background);
+        if(settingsScroll!=null&&!scrollPending)savedScrollY=settingsScroll.getScrollY();
+        ScrollView scroll=new ScrollView(this);settingsScroll=scroll;scroll.setFillViewport(true);scroll.setClipToPadding(false);scroll.setVerticalScrollBarEnabled(false);scroll.setBackgroundColor(background);
         content=column();content.setPadding(dp(20),dp(22),dp(20),dp(28));scroll.addView(content);setContentView(scroll);
+        if(savedScrollY>0){scrollPending=true;scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
+            @Override public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int orr,int ob){
+                if(v.getHeight()<=0)return;
+                ScrollView sv=(ScrollView)v;
+                if(sv.getChildCount()==0)return;
+                v.removeOnLayoutChangeListener(this);
+                int max=Math.max(0,sv.getChildAt(0).getHeight()-sv.getHeight());
+                sv.scrollTo(0,Math.min(savedScrollY,max));scrollPending=false;
+            }
+        });}
         scroll.setOnApplyWindowInsetsListener((v,insets)->{Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});scroll.requestApplyInsets();
         WindowInsetsController controller=getWindow().getInsetsController();
         if(controller!=null)controller.setSystemBarsAppearance(dark?0:WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
@@ -139,10 +153,12 @@ public final class MainActivity extends Activity implements App.Listener {
         TextView lengthLabel=text("",13,onSecondaryContainer,true);lengthLabel.setPadding(dp(12),dp(6),dp(12),dp(6));lengthLabel.setBackground(shape(secondaryContainer,14,0));lengthHead.addView(lengthLabel);lengthBlock.addView(lengthHead);
         SeekBar length=new SeekBar(this);length.setMax((MessageViews.MAX_FIXED_WIDTH-MessageViews.MIN_FIXED_WIDTH)/MessageViews.FIXED_WIDTH_STEP);
         length.setProgress((wideWidth()-MessageViews.MIN_FIXED_WIDTH)/MessageViews.FIXED_WIDTH_STEP);
-        length.setProgressTintList(ColorStateList.valueOf(accent));length.setThumbTintList(ColorStateList.valueOf(accent));length.setProgressBackgroundTintList(ColorStateList.valueOf(surfaceHighest));length.setContentDescription("原子岛长度，29% 至 60%");
+        length.setProgressTintList(ColorStateList.valueOf(accent));length.setThumbTintList(ColorStateList.valueOf(accent));length.setProgressBackgroundTintList(ColorStateList.valueOf(surfaceHighest));
+        int minPercent=fixedWidthPercent(0),maxPercent=fixedWidthPercent(length.getMax());
+        length.setContentDescription("长度范围，"+minPercent+"% 至 "+maxPercent+"%");
         LinearLayout.LayoutParams lengthParams=new LinearLayout.LayoutParams(-1,dp(48));lengthParams.topMargin=dp(6);lengthBlock.addView(length,lengthParams);
         lengthLabel.setText(fixedWidthPercent(length.getProgress())+"%");
-        LinearLayout lengthEnds=row();lengthEnds.addView(text("29%（最短）",12,secondary,false),new LinearLayout.LayoutParams(0,-2,1));lengthEnds.addView(text("60%（最长）",12,secondary,false));lengthBlock.addView(lengthEnds);
+        LinearLayout lengthEnds=row();lengthEnds.addView(text("最低宽度 "+minPercent+"%",12,secondary,false),new LinearLayout.LayoutParams(0,-2,1));lengthEnds.addView(text("最大宽度 "+maxPercent+"%",12,secondary,false));lengthBlock.addView(lengthEnds);
         lengthBlock.setVisibility(wideSwitch.isChecked()?View.VISIBLE:View.GONE);
         length.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int n,boolean user){lengthLabel.setText(fixedWidthPercent(n)+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){prefs.edit().putInt("wide_width",MessageViews.MIN_FIXED_WIDTH+s.getProgress()*MessageViews.FIXED_WIDTH_STEP).apply();reload();}});
         wideSwitch.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean("wide",checked).apply();lengthBlock.setVisibility(checked?View.VISIBLE:View.GONE);reload();});wideRow.setOnClickListener(v->wideSwitch.toggle());

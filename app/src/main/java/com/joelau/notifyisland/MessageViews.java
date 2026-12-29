@@ -75,6 +75,19 @@ final class MessageViews {
             java.util.function.IntSupplier hardCap,Drawable glyph,boolean fixed,
             int downloadProgress,boolean downloadIndeterminate,boolean downloadRing,boolean downloadPercent,
             int downloadForeground)throws Exception{
+        return half(context,width,heightSource,left,pkg,sender,right,portrait,mode,unread,hardCap,glyph,fixed,
+                downloadProgress,downloadIndeterminate,downloadRing,downloadPercent,downloadForeground,-1,-1);
+    }
+    /**
+     * @param minWidth adaptive half's lower bound (the fixed-length slider's shortest width);
+     * @param maxWidth adaptive half's upper bound (the fixed-length slider's longest width).
+     *                 Both are ignored in fixed-length mode, where the slider value wins.
+     */
+    static LinearLayout half(Context context,IntSupplier width,IntSupplier heightSource,boolean left,String pkg,
+            String sender,String right,Bitmap portrait,MessageDisplay mode,Integer unread,
+            java.util.function.IntSupplier hardCap,Drawable glyph,boolean fixed,
+            int downloadProgress,boolean downloadIndeterminate,boolean downloadRing,boolean downloadPercent,
+            int downloadForeground,int minWidth,int maxWidth)throws Exception{
         int height=heightSource.getAsInt();
         int edge=Math.round(height*.30f),gap=Math.round(height*.12f);
         final boolean badge=!left&&unread!=null;
@@ -91,6 +104,7 @@ final class MessageViews {
                 if(MeasureSpec.getMode(widthSpec)!=MeasureSpec.UNSPECIFIED&&MeasureSpec.getSize(widthSpec)>0)
                     w=Math.min(w,MeasureSpec.getSize(widthSpec));
                 w=Math.min(w,sideCeiling(context,h));
+                if(!fixed&&maxWidth>0)w=Math.min(w,maxWidth);
                 int padding=Math.round(h*(badge?.24f:.30f)),spacing=Math.round(h*.12f);
                 setPadding(left?padding:0,0,left?0:padding,0);
                 for(int i=0;i<getChildCount();i++){
@@ -117,9 +131,11 @@ final class MessageViews {
                 }
                 if(!fixed&&needed<w){
                     // The supplier estimate can overshoot a short row (e.g. a fixed wide
-                    // capsule left on): never leave dead black space inside the pill, shrink
-                    // to what the children actually need while keeping the island height.
-                    w=Math.max(h,needed);
+                    // capsule left on): shrink to what the children actually need, but never
+                    // below the fixed-length version's shortest width.
+                    int target=Math.max(h,needed);
+                    if(minWidth>0)target=Math.max(target,minWidth);
+                    w=Math.min(w,target);
                     super.onMeasure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));
                 }
                 if(!fixed&&needed>w&&MeasureSpec.getMode(widthSpec)!=MeasureSpec.UNSPECIFIED){
@@ -127,6 +143,7 @@ final class MessageViews {
                     // the status bar. Never grow past our own ceiling: past it the text scrolls
                     // instead, so the clock and the battery/wifi cluster stay uncovered.
                     int cap=Math.min(MeasureSpec.getSize(widthSpec),sideCeiling(context,h));
+                    if(maxWidth>0)cap=Math.min(cap,maxWidth);
                     // With another activity beside it, the right half may grow only to the
                     // native island's official widest half, not the larger container width.
                     int hard=hardCap.getAsInt();
@@ -146,7 +163,13 @@ final class MessageViews {
                     android.util.Log.i("NotifyIsland","Pill half left="+left+" "+size);
                 }
             }
-        };row.setGravity(Gravity.CENTER_VERTICAL);
+        };
+        // Left half grows from the screen edge toward the cutout; right half grows from the
+        // cutout toward the screen edge. With a minimum width wider than a short right-side
+        // label, CENTER_VERTICAL-only gravity left the text hugging the cutout; pinning the
+        // right half's content to the right edge keeps the avatar/name near the left edge and
+        // the body/contact/clock near the right edge, matching the fixed-length layout.
+        row.setGravity((left?Gravity.START:Gravity.END)|Gravity.CENTER_VERTICAL);
         row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         row.setPadding(left?edge:0,0,left?0:edge,0);
         // WRAP_CONTENT lets FrameLayout pass the native max width as AT_MOST.
@@ -164,7 +187,7 @@ final class MessageViews {
         }else if(!left){
             if(downloadProgress>=0){
                 if(!downloadRing&&!downloadPercent){
-                    TextSlot slot=new TextSlot(context,capText("下载中"),height);
+                    TextSlot slot=new TextSlot(context,capText("下载中"),height,true);
                     slot.setTextColor(downloadForeground);
                     row.addView(slot,new LinearLayout.LayoutParams(0,-1,1));
                 }else{
@@ -182,7 +205,7 @@ final class MessageViews {
                     }
                 }
             }else{
-                TextSlot slot=new TextSlot(context,capText(right),height);
+                TextSlot slot=new TextSlot(context,capText(right),height,true);
                 row.addView(slot,new LinearLayout.LayoutParams(0,-1,1));
                 if(unread!=null){
                     UnreadBadge count=new UnreadBadge(context,unread,height);
@@ -215,7 +238,8 @@ final class MessageViews {
     }
     static int downloadHalfWidth(Context context,int screen,int cutout,int height,String title,
             boolean wide,boolean left,int fixedWidth,boolean ring,boolean percent){
-        int maximum=halfWidth(screen,cutout,height,true);
+        int minimum=fixedIslandWidth(screen,cutout,height,MIN_FIXED_WIDTH);
+        int maximum=fixedIslandWidth(screen,cutout,height,MAX_FIXED_WIDTH);
         if(wide)return fixedIslandWidth(screen,cutout,height,fixedWidth);
         int edge=Math.round(height*.30f),gap=Math.round(height*.12f),icon=Math.round(height*.60f);
         int need;
@@ -224,7 +248,7 @@ final class MessageViews {
         else if(ring)need=edge+ringSize(height);
         else if(percent)need=edge+percentWidth(context,height);
         else need=edge+textWidth(context,capText("下载中"),height);
-        return Math.min(maximum,Math.max(height,need));
+        return Math.min(maximum,Math.max(minimum,need));
     }
 
     // Continuous ticker scroller. The text is laid out twice with the same
@@ -259,19 +283,29 @@ final class MessageViews {
         private boolean bothEdges;
         /** True only when the raw text is actually wider than the slot it is drawn in. */
         private boolean clipped;
-        TextSlot(Context context,String value,int height){
-            super(context);
+        private boolean loopText;
+        private final boolean endAligned;
+        TextSlot(Context context,String value,int height){this(context,value,height,false);}
+        TextSlot(Context context,String value,int height,boolean endAligned){
+            super(context);this.endAligned=endAligned;
             raw=value==null?"":value;
             loopPrefix=raw+LOOP_GAP;
-            setText(loopPrefix+raw);setTextColor(Color.WHITE);
+            // Short labels show one copy only. The repeated loop copy is swapped in only when
+            // the raw text is actually wider than the slot; otherwise a minimum/fixed capsule
+            // width wide enough to fit two copies displayed the sender/contact name twice.
+            setText(raw);setTextColor(Color.WHITE);
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.40f);
             setIncludeFontPadding(false);setSingleLine(true);
-            setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            applyAlignment(false);
             setHorizontallyScrolling(true);setEllipsize(null);setFocusable(false);
             // Match the official OriginOS island text: clipped scrolling text fades out at
             // whichever horizontal edge has hidden content instead of ending in a hard cut.
             setHorizontalFadingEdgeEnabled(true);
             setFadingEdgeLength(Math.max(1,Math.round(getResources().getDisplayMetrics().density*8f)));
+        }
+        /** Short right-side labels hug the right edge; scrolling text still starts from the left. */
+        private void applyAlignment(boolean scrolling){
+            setGravity((!scrolling&&endAligned?Gravity.END:Gravity.START)|Gravity.CENTER_VERTICAL);
         }
         void setTextSize(int h){setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,h*.40f);}
         private float rawWidth(){
@@ -283,6 +317,12 @@ final class MessageViews {
         }
         void setBothEdges(boolean value){
             if(bothEdges!=value){bothEdges=value;invalidate();}
+        }
+        /** Switch between the single label and the seamless two-copy ticker text. */
+        private void setLoopText(boolean loop){
+            if(loopText==loop)return;
+            loopText=loop;
+            setText(loop?loopPrefix+raw:raw);
         }
         /** Scroll distance of one full copy (text + gap); wrapping modulo this is invisible. */
         int loopPeriod(){
@@ -312,6 +352,8 @@ final class MessageViews {
             // label can exceed its own slot in layout width. Only fade when the raw label is
             // genuinely clipped; otherwise a short name would fade out for no reason.
             clipped=viewW>0&&desired>viewW;
+            setLoopText(clipped);
+            applyAlignment(clipped);
             if(viewW<=0||desired<=viewW){
                 if(runner!=null){runner.stop();runner=null;}
                 setBothEdges(false);
@@ -396,9 +438,10 @@ final class MessageViews {
      * screen free on each side so the clock and the battery/wifi cluster are never touched.
      */
     private static final float MAX_ISLAND_RATIO=756f;
-    /** Fixed-length slider range, in 1260px-baseline units: 29% (shortest) to 60% (longest). */
+    /** Fixed-length slider range, in 1260px-baseline units: official music-island width
+     *  (38%, also the default) to 60% (longest). */
     static final int DEFAULT_FIXED_WIDTH=476;
-    static final int MIN_FIXED_WIDTH=360;
+    static final int MIN_FIXED_WIDTH=476;
     static final int FIXED_WIDTH_STEP=4;
     static final int MAX_FIXED_WIDTH=756;
     static int clampFixedWidth(int value){
@@ -432,9 +475,8 @@ final class MessageViews {
     }
     static int adaptiveHalfWidth(Context context,int screen,int cutout,int height,String sender,String right,
             MessageDisplay mode,Integer unread,boolean wide,boolean left,int fixedWidth){
-        int maximum=halfWidth(screen,cutout,height,true);
-        // The saved wide switch now means a fixed expanded capsule. Otherwise each half
-        // adapts to its own content under the same ceiling.
+        int minimum=fixedIslandWidth(screen,cutout,height,MIN_FIXED_WIDTH);
+        int maximum=fixedIslandWidth(screen,cutout,height,MAX_FIXED_WIDTH);
         if(wide)return fixedIslandWidth(screen,cutout,height,fixedWidth);
         int edge=Math.round(height*.30f),gap=Math.round(height*.12f),icon=Math.round(height*.60f);
         // The badge sits closer to the capsule edge than a plain text row does.
@@ -446,7 +488,7 @@ final class MessageViews {
         // twice: a short avatar half carried the body text's width and the pill ended up at
         // roughly double its content (very visible once a side circle joined it).
         int need=left?leftNeed:endNeed;
-        return Math.min(maximum,Math.max(height,need));
+        return Math.min(maximum,Math.max(minimum,need));
     }
     static String unreadLabel(int count){return count>99?"99+":Integer.toString(count);}
     static final class UnreadBadge extends TextView {
