@@ -371,18 +371,28 @@ final class NativeIsland {
                     int fixedWidth=MessageViews.clampFixedWidth(host.prefs.getInt("wide_width",MessageViews.DEFAULT_FIXED_WIDTH));
                     int baseline=fixed?fixedWidth:MessageViews.MAX_FIXED_WIDTH;
                     float allowed=Math.round(screen*baseline/1260f);
-                    float mainLeft=boundsLeft.getFloat(main),mainRight=boundsRight.getFloat(main);
                     float sideLeft=boundsLeft.getFloat(side),sideRight=boundsRight.getFloat(side);
                     float sideRadius=Math.max(Math.abs(sideLeft),Math.abs(sideRight));
                     Object container=materialContainer.get(animator);
                     int height=capsuleHeightPx(container);
                     if(sideRadius<=0f)sideRadius=height/2f;
                     float overhead=Math.max(0f,padding)+sideRadius*2f;
+                    float halfCut=cutout/2f;
+                    float mainLeft,mainRight;
+                    if(fixed){
+                        mainLeft=boundsLeft.getFloat(main);mainRight=boundsRight.getFloat(main);
+                    }else{
+                        // In adaptive mode the native dual layout reserves the widest template
+                        // halves, which stretches a short message to the full 60% budget whenever
+                        // another island shares the screen. Follow our measured content halves
+                        // before centering the combined cluster.
+                        mainLeft=halfCut+leftWidth;mainRight=halfCut+rightWidth;
+                        boundsLeft.setFloat(main,mainLeft);boundsRight.setFloat(main,mainRight);
+                    }
                     float total=mainLeft+mainRight+overhead;
                     float newLeft=mainLeft,newRight=mainRight;
                     int newCapLeft=dualLeftRowCap,newCapRight=dualRightRowCap;
                     if(total>allowed+1.5f){
-                        float halfCut=cutout/2f;
                         float leftRow=Math.max(0f,mainLeft-halfCut),rightRow=Math.max(0f,mainRight-halfCut);
                         float desiredMain=allowed-overhead;
                         if(Math.abs(leftRow-rightRow)<=1.5f){
