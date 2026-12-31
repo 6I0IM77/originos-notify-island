@@ -5,10 +5,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import java.lang.ref.WeakReference;
@@ -18,19 +18,15 @@ import java.util.WeakHashMap;
 
 /** Shifts the status icon row clear of the pinned charging capsule on the island. */
 final class ChargingStatusBar {
-    private static final String AVOID_OFFSET = "mAvoidTranslationX";
-    private static final String BATTERY_WIDTH = "mBatteryWidth";
-    private static final long ENTER_DURATION_MS = 175;
-    private static final String ICON_SPACING = "mIconSpacing";
     private static final float ISLAND_CLEARANCE_DP = 1.0f;
-    private static final String ISLAND_SAFETY_MARGIN = "mIslandSafetyMargin";
     private static final float SPACING_REDUCTION_DP = 2.0f;
 
     private static boolean enabled;
-    private static boolean observing;
+    // SharedPreferences may hold listeners weakly.
+    private static SharedPreferences.OnSharedPreferenceChangeListener settingListener;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static WeakReference<View> activeIcons = new WeakReference<>(null);
-    private static final WeakHashMap<View, PerViewState> STATES = new WeakHashMap<>();
+    private static final WeakHashMap<View, WeakReference<IconPosition>> STATES = new WeakHashMap<>();
     private static final Runnable REFRESH = () -> {
         View view = activeIcons.get();
         if (view != null) view.requestLayout();
@@ -56,98 +52,88 @@ final class ChargingStatusBar {
         Field fAvoid = Refl.field(container, "mAvoidTranslationX");
         Field fMargin = Refl.field(container, "mIslandSafetyMargin");
         Field fSpacing = Refl.field(container, "mIconSpacing");
-        Field fEndSide = Refl.field(container, "mEndSideContent");
-        Field fBatteryMeter = Refl.field(container, "mBatteryMeterView");
-        Field fCutout = Refl.field(container, "mCenterCutoutWidth");
+        // On OriginOS these belong to StatusIslandPolicy, not StatusIconContainer.
+        Class<?> policyType = fPolicy.getType();
+        Field fEndSide = Refl.field(policyType, "mEndSideContent");
+        Field fBatteryMeter = Refl.field(policyType, "mBatteryMeterView");
+        Field fCutout = Refl.field(policyType, "mCenterCutoutWidth");
 
-        installHook(container, module, prefs, fTop, fPolicy, fTrigger, fCurState, fAtomWidth,
-                fBatteryWidth, fAvoid, fMargin, fSpacing, fEndSide, fBatteryMeter, fCutout);
-    }
-
-    private static void installHook(Class<?> container, com.joelau.notifyisland.ModuleMain module, SharedPreferences prefs,
-            Field fTop, Field fPolicy, Field fTrigger, Field fCurState, Field fAtomWidth,
-            Field fBatteryWidth, Field fAvoid, Field fMargin, Field fSpacing,
-            Field fEndSide, Field fBatteryMeter, Field fCutout) throws Exception {
-        Method onLayout = null;
-        for (java.lang.reflect.Method m : container.getDeclaredMethods()) {
-            if (m.getName().equals("onLayout")) { onLayout = m; m.setAccessible(true); break; }
-        }
+        Method onLayout = Refl.declared(container, "onLayout",
+                boolean.class, int.class, int.class, int.class, int.class);
         Method calculate = Refl.method(container, "calculateIconTranslations");
-
         for (Method m : new Method[]{onLayout, calculate}) {
-            if (m == null) continue;
             module.hook(m).intercept(chain -> {
                 View view = (View) chain.getThisObject();
-                PerViewState state = stateOf(view);
-                Object policy = Refl.get(view, fPolicy);
-                if (Refl.getBool(view, fTop) && !state.adjusting && policy != null && view.getParent() instanceof View) {
-                    observeSetting(view.getContext(), prefs);
-                    activeIcons = new WeakReference<>(view);
-                    Object endSide = Refl.get(policy, fEndSide);
-                    if (endSide == null || ((View) endSide).getWidth() <= 0) endSide = view.getParent();
-                    state.position.edge = (View) endSide;
-                    state.position.anchored = false;
-                    String trigger = (String) Refl.get(view, fTrigger);
-                    int curState = Refl.getInt(view, fCurState);
-                    float atomWidth = Refl.getFloat(view, fAtomWidth);
-                    if (enabled && "battery_charging".equals(trigger)) {
-                        if ((curState == 2 || curState == 3) && Float.isFinite(atomWidth) && atomWidth > 0f
-                                && view.getResources().getConfiguration().orientation == 1
-                                && Refl.get(policy, fBatteryMeter) != null) {
-                            View root = view.getRootView();
-                            if (view.getWidth() == 0 || root.getWidth() == 0) return chain.proceed();
-                            int[] loc = new int[2];
-                            int direction = view.getLayoutDirection() == 1 ? -1 : 1;
-                            root.getLocationOnScreen(loc);
-                            int rootX = loc[0];
-                            state.position.anchored = true;
-                            View edge = (View) endSide;
-                            int startInLayout = startInLayout(edge, rootX, root.getWidth(), direction, loc);
-                            startInLayout = (startInLayout + edge.getWidth() - edge.getPaddingEnd() - view.getWidth())
-                                    - ((root.getWidth() + Refl.getInt(policy, fCutout)) / (int) SPACING_REDUCTION_DP);
-                            state.oldBatteryWidth = Refl.getFloat(view, fBatteryWidth);
-                            state.oldAvoid = Refl.getFloat(view, fAvoid);
-                            state.oldMargin = Refl.getFloat(view, fMargin);
-                            state.oldSpacing = Refl.getInt(view, fSpacing);
-                            float density = view.getResources().getDisplayMetrics().density;
-                            Refl.setFloat(view, fBatteryWidth, startInLayout);
-                            Refl.setFloat(view, fAvoid, 0f);
-                            Refl.setFloat(view, fMargin, Math.min(state.oldMargin, ISLAND_CLEARANCE_DP * density));
-                            Refl.setInt(view, fSpacing, Math.max(0, state.oldSpacing - Math.round(density * SPACING_REDUCTION_DP)));
-                            state.adjusting = true;
-                        }
-                    }
+                if (!Refl.getBool(view, fTop)) {
+                    WeakReference<IconPosition> ref = STATES.get(view);
+                    IconPosition previous = ref == null ? null : ref.get();
+                    if (previous != null) previous.release();
+                    return chain.proceed();
                 }
-                Object result = chain.proceed();
-                if (!state.adjusting) return result;
-                state.adjusting = false;
-                Refl.setFloat(view, fBatteryWidth, state.oldBatteryWidth);
-                Refl.setFloat(view, fAvoid, state.oldAvoid);
-                Refl.setFloat(view, fMargin, state.oldMargin);
-                Refl.setInt(view, fSpacing, state.oldSpacing);
-                return result;
+                IconPosition position = stateOf(view);
+                // onLayout calls calculateIconTranslations. Only the outer hook owns the overrides.
+                if (position.adjusting) return chain.proceed();
+                observeSetting(view.getContext(), prefs);
+                if (activeIcons.get() != view) activeIcons = new WeakReference<>(view);
+                Object policy = Refl.get(view, fPolicy);
+                int state = Refl.getInt(view, fCurState);
+                float width = Refl.getFloat(view, fAtomWidth);
+                View root = view.getRootView();
+                if (!enabled || policy == null || !(view.getParent() instanceof View parent)
+                        || !"battery_charging".equals(Refl.get(view, fTrigger))
+                        || (state != 2 && state != 3) || !Float.isFinite(width) || width <= 0f
+                        || view.getResources().getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT
+                        || view.getWidth() <= 0 || root.getWidth() <= 0
+                        || !(Refl.get(policy, fBatteryMeter) instanceof View battery)) {
+                    position.release();
+                    return chain.proceed();
+                }
+                View edge = (View) Refl.get(policy, fEndSide);
+                if (edge == null || edge.getWidth() <= 0) edge = parent;
+                if (edge.getWidth() <= 0) {
+                    position.release();
+                    return chain.proceed();
+                }
+                position.edge = edge;
+                position.battery = battery;
+
+                // SystemUI hides icons below (island - cutout)/2 - batteryWidth + margin + avoid.
+                // Convert the centered island edge to the final icon row's local coordinates.
+                float start = position.anchoredStart(root);
+                float effectiveWidth = start - (root.getWidth() + Refl.getInt(policy, fCutout)) / 2f;
+                float density = view.getResources().getDisplayMetrics().density;
+                float oldBatteryWidth = Refl.getFloat(view, fBatteryWidth);
+                float oldAvoid = Refl.getFloat(view, fAvoid);
+                int oldSpacing = Refl.getInt(view, fSpacing);
+                position.adjusting = true;
+                try {
+                    Refl.setFloat(view, fBatteryWidth, effectiveWidth);
+                    // Account for the vendor's final margin without writing to a final field.
+                    Refl.setFloat(view, fAvoid, ISLAND_CLEARANCE_DP * density - Refl.getFloat(view, fMargin));
+                    Refl.setInt(view, fSpacing, Math.max(0, oldSpacing - Math.round(density * SPACING_REDUCTION_DP)));
+                    return chain.proceed();
+                } finally {
+                    position.adjusting = false;
+                    Refl.setFloat(view, fBatteryWidth, oldBatteryWidth);
+                    Refl.setFloat(view, fAvoid, oldAvoid);
+                    Refl.setInt(view, fSpacing, oldSpacing);
+                }
             });
         }
     }
 
-    private static PerViewState stateOf(View view) {
-        PerViewState state = STATES.get(view);
+    private static IconPosition stateOf(View view) {
+        WeakReference<IconPosition> ref = STATES.get(view);
+        IconPosition state = ref == null ? null : ref.get();
         if (state == null) {
-            state = new PerViewState(view);
-            STATES.put(view, state);
+            state = new IconPosition(view);
+            STATES.put(view, new WeakReference<>(state));
         }
         return state;
     }
 
-    private static int startInLayout(View view, int rootX, int rootWidth, int direction, int[] loc) {
-        view.getLocationOnScreen(loc);
-        int rel = loc[0] - rootX;
-        return direction < 0 ? (rootWidth - rel) - view.getWidth() : rel;
-    }
-
     private static void observeSetting(Context context, SharedPreferences prefs) {
-        if (observing) return;
-        observing = true;
+        if (settingListener != null) return;
         Context appContext = context.getApplicationContext();
         HandlerThread thread = new HandlerThread("NyaBlurStatusBarSettings");
         thread.start();
@@ -169,91 +155,77 @@ final class ChargingStatusBar {
         appContext.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) { runnable.run(); }
         }, new IntentFilter(android.content.Intent.ACTION_USER_UNLOCKED), null, handler);
-        prefs.registerOnSharedPreferenceChangeListener((changed, key) -> {
-            if (ChargingPrefs.KEY_CHARGING_PINNED.equals(key)) runnable.run();
-        });
+        settingListener = (changed, key) -> {
+            if (ChargingPrefs.KEY_CHARGING_PINNED.equals(key)) handler.post(runnable);
+        };
+        prefs.registerOnSharedPreferenceChangeListener(settingListener);
         handler.post(runnable);
     }
 
-    private static final class PerViewState {
-        final IconPosition position;
-        boolean adjusting;
-        float oldBatteryWidth, oldAvoid, oldMargin;
-        int oldSpacing;
-
-        PerViewState(View view) { this.position = new IconPosition(view); }
-    }
-
     private static final class IconPosition implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
-        private boolean anchored;
-        private View edge;
-        private float enterOffset;
-        private long enteredAt;
         private final View icons;
-        private ViewTreeObserver observer;
-        private int previousDirection;
-        private float stockTranslation;
-        private boolean wasAnchored;
         private final int[] location = new int[2];
-        private float lastOffset = Float.NaN;
+        private ViewTreeObserver observer;
+        private View edge, battery;
+        private boolean adjusting;
+        private float stockTranslation;
         private float appliedTranslation = Float.NaN;
 
         IconPosition(View view) {
-            this.icons = view;
+            icons = view;
             view.addOnAttachStateChangeListener(this);
             if (view.isAttachedToWindow()) onViewAttachedToWindow(view);
         }
 
         @Override public void onViewAttachedToWindow(View view) {
-            ViewTreeObserver treeObserver = view.getViewTreeObserver();
-            this.observer = treeObserver;
-            treeObserver.addOnPreDrawListener(this);
+            observer = view.getViewTreeObserver();
+            observer.addOnPreDrawListener(this);
         }
 
         @Override public void onViewDetachedFromWindow(View view) {
-            ViewTreeObserver treeObserver = this.observer;
-            if (treeObserver != null && treeObserver.isAlive()) this.observer.removeOnPreDrawListener(this);
-            this.observer = null;
-            if (view.getTranslationX() == this.appliedTranslation) view.setTranslationX(this.stockTranslation);
-            this.appliedTranslation = Float.NaN;
-            this.lastOffset = Float.NaN;
-            this.wasAnchored = false;
+            if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
+            observer = null;
+            release();
+        }
+
+        void release() {
+            edge = battery = null;
+            restore();
+        }
+
+        private void restore() {
+            if (icons.getTranslationX() == appliedTranslation) icons.setTranslationX(stockTranslation);
+            appliedTranslation = Float.NaN;
+        }
+
+        private int contentEnd(View v, boolean rtl) {
+            v.getLocationOnScreen(location);
+            return location[0] + (rtl ? v.getPaddingEnd() : v.getWidth() - v.getPaddingEnd());
+        }
+
+        int anchoredStart(View root) {
+            boolean rtl = icons.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            root.getLocationOnScreen(location);
+            int locationRootX = location[0];
+            int relativeEnd = contentEnd(edge, rtl) - locationRootX;
+            return (rtl ? root.getWidth() - relativeEnd : relativeEnd) + icons.getPaddingEnd() - icons.getWidth();
         }
 
         @Override public boolean onPreDraw() {
-            if (this.icons.isAttachedToWindow() && this.icons.getWidth() > 0 && this.edge != null) {
-                int direction = this.icons.getLayoutDirection() == 1 ? -1 : 1;
-                this.icons.getLocationOnScreen(this.location);
-                int width = this.location[0] + (direction > 0 ? this.icons.getWidth() : 0);
-                float translationX = this.icons.getTranslationX();
-                if (translationX != this.appliedTranslation) this.stockTranslation = translationX;
-                this.edge.getLocationOnScreen(this.location);
-                float width2 = width - ((this.location[0] + (direction > 0 ? this.edge.getWidth() : 0)) - (this.edge.getPaddingEnd() * direction));
-                if (!this.anchored) {
-                    if (translationX == this.appliedTranslation) this.icons.setTranslationX(this.stockTranslation);
-                    this.lastOffset = (width2 + this.stockTranslation) - translationX;
-                    this.wasAnchored = false;
-                    this.appliedTranslation = Float.NaN;
-                    this.previousDirection = direction;
-                    return true;
-                }
-                long uptime = SystemClock.uptimeMillis();
-                if (!this.wasAnchored || this.previousDirection != direction) {
-                    this.enterOffset = (this.previousDirection == direction && Float.isFinite(this.lastOffset)) ? this.lastOffset : width2;
-                    this.enteredAt = uptime;
-                }
-                float min = Math.min(ISLAND_CLEARANCE_DP, (uptime - this.enteredAt) / ENTER_DURATION_MS);
-                float fade = ISLAND_CLEARANCE_DP - min;
-                float offset = this.enterOffset * fade * fade;
-                float target = (translationX + offset) - width2;
-                this.appliedTranslation = target;
-                if (Math.abs(target - translationX) > 0.01f) this.icons.setTranslationX(this.appliedTranslation);
-                else this.appliedTranslation = translationX;
-                if (min < ISLAND_CLEARANCE_DP) this.icons.postInvalidateOnAnimation();
-                this.wasAnchored = true;
-                this.previousDirection = direction;
-                this.lastOffset = offset;
+            if (edge == null) return true;
+            // Leave the native fade alone. INVISIBLE still takes up layout space, and a
+            // charging-mode change can remeasure it without replaying the hide animation.
+            if (!enabled || icons.getWidth() <= 0 || edge.getWidth() <= 0
+                    || (battery.getVisibility() == View.VISIBLE && battery.getAlpha() > 0f)) {
+                restore();
+                return true;
             }
+            boolean rtl = icons.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            int delta = contentEnd(edge, rtl) - contentEnd(icons, rtl);
+            float current = icons.getTranslationX();
+            if (current != appliedTranslation) stockTranslation = current;
+            appliedTranslation = current + delta;
+            if (delta != 0) icons.setTranslationX(appliedTranslation);
             return true;
         }
     }

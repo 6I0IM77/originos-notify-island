@@ -8,7 +8,7 @@ android {
         minSdk = 35
         targetSdk = 36
         versionCode = 3
-        versionName = "1.0.6"
+        versionName = "1.0.6-chargefix1"
     }
     buildTypes {
         release {
