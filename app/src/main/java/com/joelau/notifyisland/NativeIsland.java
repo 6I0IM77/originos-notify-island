@@ -868,22 +868,30 @@ final class NativeIsland {
         String downloadLabel=download?downloadLabel(e):sender(e);
         String iconPkg=download?downloadIconPkg(e):e.pkg;
         String leftText=download?downloadLabel:(pickup?sender(e):sender(e)),right=download?downloadText(e.payload):(pickup?e.payload.getStringExtra("pickup_code"):rightText(e));
-        MessageDisplay style=download||pickup?MessageDisplay.CONTENT:displayMode();
+        boolean downloadCompact=(download||pickup)&&otherIslandActivity();
+        // Like a call beside another island: keep only the source icon on the left half and
+        // the right content (download progress / pickup code), so the left label can never
+        // run under the camera.
+        MessageDisplay style=downloadCompact?MessageDisplay.SENDER_ONLY:(download||pickup?MessageDisplay.CONTENT:displayMode());
         boolean downloadPercent="percent".equals(host.prefs.getString("download_style","ring"));
         boolean downloadRing=!downloadPercent;
         boolean fixed=host.prefs.getBoolean("wide",false);
         android.util.DisplayMetrics metrics=capsule.getResources().getDisplayMetrics();
         int screen=Math.min(metrics.widthPixels,metrics.heightPixels);
         int height=capsuleHeightPx(container),cutout=nativeDimension(centerCutout,container);
-        int minHalf=fixed?-1:MessageViews.fixedIslandWidth(screen,cutout,height,MessageViews.MIN_FIXED_WIDTH);
-        int maxHalf=fixed?-1:MessageViews.fixedIslandWidth(screen,cutout,height,MessageViews.MAX_FIXED_WIDTH);
+        // Compact download rows must keep their computed width like the compact call row;
+        // allowing adaptive shrink here pulled the capsule left and put the icon under camera.
+        boolean fixedRow=downloadCompact||fixed;
+        int minHalf=fixed&&!downloadCompact?-1:MessageViews.fixedIslandWidth(screen,cutout,height,MessageViews.MIN_FIXED_WIDTH);
+        int maxHalf=fixed&&!downloadCompact?-1:MessageViews.fixedIslandWidth(screen,cutout,height,MessageViews.MAX_FIXED_WIDTH);
+        if(downloadCompact){minHalf=-1;maxHalf=-1;}
         int dualCap=otherIslandActivity()?(left?dualLeftRowCap:dualRightRowCap):-1;
-        if(!fixed&&dualCap>0&&(maxHalf<=0||dualCap<maxHalf))maxHalf=dualCap;
+        if(!fixed&&!downloadCompact&&dualCap>0&&(maxHalf<=0||dualCap<maxHalf))maxHalf=dualCap;
         LinearLayout row=MessageViews.half(ctx,()->halfWidth(capsule,container,e,left),()->capsuleHeightPx(container),left,iconPkg,leftText,right,portrait,style,
                 pickup||download?null:(host.prefs.getBoolean("show_count",true)?host.store.unread(e.pkg):null),
                 ()->!left&&otherIslandActivity()?officialHalfWidth(capsule,container):0,
                 pickup?IslandIcons.pickupDrawable(ctx,courier,e.pkg):null,
-                fixed,downloadProgress,downloadIndeterminate,downloadRing,downloadPercent,
+                fixedRow,downloadProgress,downloadIndeterminate,downloadRing,downloadPercent,
                 download?downloadForeground(capsule):Color.WHITE,minHalf,maxHalf);
         if(left)capsuleIcon=new java.lang.ref.WeakReference<>((IslandIconView)row.getChildAt(0));
         if(download&&!left){
@@ -993,8 +1001,44 @@ final class NativeIsland {
         int height=capsuleHeightPx(container),cutout=nativeDimension(centerCutout,container);
         boolean wide=host.prefs.getBoolean("wide",false);
         int fixedWidth=MessageViews.clampFixedWidth(host.prefs.getInt("wide_width",MessageViews.DEFAULT_FIXED_WIDTH));
+        if(PickupCodes.isPickupKey(e.key)&&otherIslandActivity()){
+            // Pickup code beside another island: icon on the left half, code on the right.
+            int edge=Math.round(height*.30f),icon=Math.round(height*.60f);
+            String code=e.payload.getStringExtra("pickup_code");
+            int rightNeed=edge+MessageViews.clockWidth(ctx,code==null?"":code,height)+8;
+            int need;
+            if(left){
+                int overhead=Math.round(height*.1875f)+Math.round(height*.25f)*2;
+                need=4*edge+2*icon+overhead-rightNeed;
+            }else need=rightNeed;
+            int pickupWidth=Math.min(MessageViews.sideCeiling(ctx,height),Math.max(height,need));
+            int pickupCap=left?dualLeftRowCap:dualRightRowCap;
+            if(pickupCap>0)pickupWidth=Math.min(pickupWidth,pickupCap);
+            return pickupWidth;
+        }
         if(e.payload.getIntExtra("download",0)!=0){
             boolean downloadPercent="percent".equals(host.prefs.getString("download_style","ring"));
+            if(otherIslandActivity()){
+                // Same compact geometry as a call beside another island: size the icon half
+                // and progress half around the camera cutout so the app icon cannot slide
+                // under the punch-hole and the progress keeps its normal right-side place.
+                int edge=Math.round(height*.30f),icon=Math.round(height*.60f),gap=Math.round(height*.12f);
+                boolean ring=!downloadPercent;
+                int contentW;
+                if(ring&&downloadPercent)contentW=MessageViews.ringSize(height)+gap+MessageViews.percentWidth(ctx,height);
+                else if(ring)contentW=MessageViews.ringSize(height);
+                else contentW=MessageViews.percentWidth(ctx,height);
+                int rightNeed=edge+contentW+8;
+                int need;
+                if(left){
+                    int overhead=Math.round(height*.1875f)+Math.round(height*.25f)*2;
+                    need=4*edge+2*icon+overhead-rightNeed;
+                }else need=rightNeed;
+                int downloadWidth=Math.min(MessageViews.sideCeiling(ctx,height),Math.max(height,need));
+                int downloadCap=left?dualLeftRowCap:dualRightRowCap;
+                if(downloadCap>0)downloadWidth=Math.min(downloadWidth,downloadCap);
+                return downloadWidth;
+            }
             int downloadWidth=MessageViews.downloadHalfWidth(ctx,screen,cutout,height,downloadLabel(e),wide,left,fixedWidth,
                     !downloadPercent,downloadPercent);
             int downloadCap=otherIslandActivity()?(left?dualLeftRowCap:dualRightRowCap):-1;

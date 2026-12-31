@@ -393,7 +393,7 @@ final class ChargingIsland {
                 View view = (View) chain.getThisObject();
                 Object bean = Refl.get(view, viewField(view, "mAtomIslandMainBean"));
                 if (pinned && charging && bean != null && ID.equals(Refl.invoke(bean, mGetId))) {
-                    float reduction = isFastChargeTemplate(bean) ? FAST_CHARGING_HALF_WIDTH_REDUCTION_DP : CHARGING_HALF_WIDTH_REDUCTION_DP;
+                    float reduction = hasFastChargeLabel(view, bean) ? FAST_CHARGING_HALF_WIDTH_REDUCTION_DP : CHARGING_HALF_WIDTH_REDUCTION_DP;
                     view.setMinimumWidth(Math.max(0, view.getMinimumWidth() - Math.round(reduction * view.getResources().getDisplayMetrics().density)));
                 }
                 return result;
@@ -441,7 +441,7 @@ final class ChargingIsland {
             Object result = chain.proceed();
             View view = (View) chain.getThisObject();
             Object bean = Refl.get(view, viewField(view, "mAtomIslandMainBean"));
-            if (pinned && charging && bean != null && ID.equals(Refl.invoke(bean, mGetId)) && isFastChargeTemplate(bean)) {
+            if (pinned && charging && bean != null && ID.equals(Refl.invoke(bean, mGetId)) && isFastChargeTemplate(bean) && hasFastChargeLabel(view, bean)) {
                 View textView = (View) Refl.get(view, viewField(view, "mChargingTextView"));
                 float tx = textView.getTranslationX();
                 float clearance = view.getResources().getDisplayMetrics().density * CHARGING_TEXT_CLEARANCE_DP;
