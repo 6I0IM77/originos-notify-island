@@ -22,8 +22,11 @@ final class NativeIsland {
     // the transient island disappears. ChargingIsland uses priority 9 for the same reason.
     private static final int PRIORITY_DOWNLOAD=1;
     private static final int PRIORITY_MESSAGE=2;
-    private static final int PRIORITY_CALL=3;
     private static final int PRIORITY_PICKUP=3;
+    // Calls outrank music/navigation and the pinned charging island, so the call keeps the
+    // main capsule while they fold into the left side ball; only download/message islands
+    // outrank a call and push it into the side ball.
+    private static final int PRIORITY_CALL=3;
     private final boolean originOs5;
     private final OriginProfile profile;
     private final NativeLandscape landscape;
@@ -447,6 +450,8 @@ final class NativeIsland {
     /** The app gave no observable pickup moment, so the right half reads 通话中 without a clock. */
     private boolean callUntimed;
     private TextView callLabel;
+    /** Prefix prepended to the ticking clock when the call shares the island with another ball. */
+    private String callLabelPrefix="";
     /** Height used for clock width measurement; 0 until the first right half is built. */
     private int callTextHeight;
     /** Last measured clock width, so normal second ticks do not rebuild the native island. */
@@ -455,7 +460,7 @@ final class NativeIsland {
     void showCallIsland(String pkg,long startedAt,String peer,android.graphics.Bitmap avatar)throws Exception{
         currentMainOurs=true;
         callPackage=pkg;callStarted=startedAt;callName=peer==null||peer.isBlank()?"通话":peer;callAvatar=avatar;callSession=true;
-        callTextHeight=0;callTextWidth=-1;
+        callTextHeight=0;callTextWidth=-1;callLabelPrefix="";
         notifyCallIsland();
         startCallTicker();
         host.module.info("Call island shown pkg="+pkg+" name="+callName+" avatar="+(avatar!=null));
@@ -479,6 +484,24 @@ final class NativeIsland {
         notifyCallIsland();
         host.module.info("Call island updated name="+callName+" avatar="+(callAvatar!=null));
     }
+    /** Side-ball slots expect a round icon; crop the portrait to a transparent-corner circle. */
+    private static android.graphics.Bitmap circularAvatar(android.graphics.Bitmap source){
+        int w=source.getWidth(),h=source.getHeight();
+        int size=Math.min(w,h);
+        android.graphics.Bitmap out=android.graphics.Bitmap.createBitmap(size,size,android.graphics.Bitmap.Config.ARGB_8888);
+        Canvas canvas=new Canvas(out);
+        Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        android.graphics.BitmapShader shader=new android.graphics.BitmapShader(source,
+                android.graphics.Shader.TileMode.CLAMP,android.graphics.Shader.TileMode.CLAMP);
+        android.graphics.Matrix matrix=new android.graphics.Matrix();
+        float scale=size/(float)Math.min(w,h);
+        matrix.setScale(scale,scale);
+        matrix.postTranslate((size-w*scale)/2f,(size-h*scale)/2f);
+        shader.setLocalMatrix(matrix);
+        paint.setShader(shader);
+        canvas.drawCircle(size/2f,size/2f,size/2f,paint);
+        return out;
+    }
     private void notifyCallIsland()throws Exception{
         String pkg=callPackage;
         Object b=builderClass.getDeclaredConstructor().newInstance();
@@ -496,7 +519,7 @@ final class NativeIsland {
         call(b,"buildScene",String.class,"INCALL");
         call(b,"buildLeftTemplate",int.class,1);
         call(b,"buildRightTemplate",int.class,4);
-        call(b,"buildLeftIcon",Icon.class,appIcon(pkg));
+        call(b,"buildLeftIcon",Icon.class,callAvatar!=null?Icon.createWithBitmap(circularAvatar(callAvatar)):appIcon(pkg));
         call(b,"buildLeftContent",CharSequence.class,"");
         call(b,"buildRightContent",CharSequence.class,callDuration());
         // 1 is the native "tap fires ClickIslandResp" mode. With 0 the tap only asks the
@@ -507,7 +530,9 @@ final class NativeIsland {
         if(open!=null)call(b,"buildClickIslandResp",PendingIntent.class,open);
         call(b,"buildTemplateCard",int.class,6);
         call(b,"buildTimeout",long.class,Long.MAX_VALUE);
-        if(!originOs5)call(b,"buildPermanent",boolean.class,true);
+        // Non-permanent lets the native controller keep call sorted ahead of persistent
+        // music/navigation/charging islands (permanent beans at index 0 get moved to side).
+        if(!originOs5)call(b,"buildPermanent",boolean.class,false);
         call(b,"buildShowTime",int.class,Integer.MAX_VALUE);
         call(b,"buildSupportKeyguardShowing",boolean.class,false);
         call(b,"buildSystemApp",boolean.class,false);
@@ -521,7 +546,7 @@ final class NativeIsland {
         if(!callSession)return;
         if(host.store.active()==null){currentMainOurs=false;capsuleColors.clear();}
         callSession=false;callTicking=false;callLabel=null;callPackage=null;callUntimed=false;
-        callTextHeight=0;callTextWidth=-1;
+        callTextHeight=0;callTextWidth=-1;callLabelPrefix="";
         receiverClass.getMethod("deleteAtomIsland",String.class).invoke(receiver,Wire.PREFIX+CALL_KEY);
         // A persistent pickup/dowload/message may have been sharing the island with the call;
         // let the host restore whichever lower-priority island is now next in line.
@@ -549,7 +574,7 @@ final class NativeIsland {
         if(!callSession){callTicking=false;return;}
         String clock=callDuration();
         TextView label=callLabel;
-        if(label!=null)label.setText(clock);
+        if(label!=null)label.setText(callLabelPrefix+clock);
         // The capsule must stay tight around the current clock. When the timer crosses into a
         // wider format (59:59 -> 1:00:00, 9:59:59 -> 10:00:00), ask the native controller to
         // re-render with the new width. Ordinary second ticks keep the same width and do not
@@ -610,6 +635,50 @@ final class NativeIsland {
         }catch(Throwable ignored){return null;}
     }
     /**
+     * Width of the call row. With another island running the call shares the main slot as a
+     * compact avatar + duration pill: the contact name is omitted and both halves hug their
+     * content. When the call is alone it keeps the normal avatar + name + duration row.
+     */
+    private int callHalfWidth(boolean left,int screen,int cutout,int height,String name,String duration,boolean compact){
+        boolean wide=host.prefs.getBoolean("wide",false);
+        int fixedWidth=MessageViews.clampFixedWidth(host.prefs.getInt("wide_width",MessageViews.DEFAULT_FIXED_WIDTH));
+        if(compact){
+            if(wide){
+                int width=MessageViews.fixedIslandWidth(screen,cutout,height,fixedWidth);
+                int cap=otherIslandActivity()?(left?dualLeftRowCap:dualRightRowCap):-1;
+                if(cap>0)width=Math.min(width,cap);
+                return width;
+            }
+            int edge=Math.round(height*.30f),icon=Math.round(height*.60f);
+            int need;
+            if(left){
+                if(otherIslandActivity()){
+                    // After the whole dual cluster is centred, the usable area left of the
+                    // physical camera equals (leftWidth + rightWidth - overhead) / 2. Solve for
+                    // leftWidth so the gap between the avatar and the cutout matches the
+                    // capsule's own left padding (the avatar's distance from the side edge).
+                    int overhead=Math.round(height*.1875f)+Math.round(height*.25f)*2;
+                    int rightNeed=edge+MessageViews.clockWidth(ctx,duration,height)+8;
+                    need=4*edge+2*icon+overhead-rightNeed;
+                }else{
+                    need=edge*2+icon;
+                }
+            }else{
+                need=edge+MessageViews.clockWidth(ctx,duration,height)+8;
+            }
+            int width=Math.min(MessageViews.sideCeiling(ctx,height),Math.max(height,need));
+            int cap=otherIslandActivity()?(left?dualLeftRowCap:dualRightRowCap):-1;
+            if(cap>0)width=Math.min(width,cap);
+            return width;
+        }
+        int width=MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,name,duration,MessageDisplay.CONTENT,null,wide,left,fixedWidth);
+        if(wide&&otherIslandActivity()){
+            int cap=left?dualLeftRowCap:dualRightRowCap;
+            if(cap>0)width=Math.min(width,cap);
+        }
+        return width;
+    }
+    /**
      * Left half carries the peer portrait and name, right half only the running clock. Name on
      * the left is what removes the dead gap a portrait-only half used to leave, because the
      * single-island state sizes both halves from the wider side.
@@ -628,16 +697,21 @@ final class NativeIsland {
         // Keep the row tight around the actual clock. The ticker below watches the measured
         // width and re-renders only when the clock grows into a wider format, so there is no
         // permanent blank strip and no half-cut digit when the format changes.
+        boolean compact=otherIslandActivity();
+        MessageDisplay style=compact?MessageDisplay.SENDER_ONLY:MessageDisplay.CONTENT;
+        // With another island beside it the call keeps only the avatar on the left of the
+        // camera and the duration on the right; the contact name stays hidden like before.
         LinearLayout row=MessageViews.half(ctx,
-                ()->MessageViews.adaptiveHalfWidth(ctx,screen,cutout,height,name,duration,MessageDisplay.CONTENT,null,false,left),
-                ()->height,left,pkg,name,duration,avatar,MessageDisplay.CONTENT,null);
+                ()->callHalfWidth(left,screen,cutout,height,name,duration,compact),
+                ()->height,left,pkg,name,duration,avatar,style,null,
+                ()->0,null,true,-1,false,false,false,Color.WHITE,-1,-1);
         if(!left&&!callUntimed&&!duration.equals("正在呼叫中")){
             callTextHeight=height;
             callTextWidth=MessageViews.clockWidth(ctx,duration,height);
         }
         if(!left&&row.getChildCount()>0){
             View last=row.getChildAt(row.getChildCount()-1);
-            if(last instanceof TextView){callLabel=(TextView)last;callLabel.setText(callDuration());}
+            if(last instanceof TextView){callLabel=(TextView)last;callLabelPrefix="";callLabel.setText(callDuration());}
         }
         // The row swallows the tap before the native capsule's own click handler can fire,
         // so this listener is the only place that can decide where a tap lands.
@@ -1064,7 +1138,9 @@ final class NativeIsland {
         // The pinned pickup must stay alive as the left shortcut while a message is on the
         // main slot, so it keeps the controller's permanent flag. The ordinary message
         // sharing that screen is non-permanent and expires normally.
-        if(!originOs5)call(b,"buildPermanent",boolean.class,permanent);
+        // Priority alone decides the main slot; marking transient islands permanent makes the
+        // native controller push them into the side slot behind lower-priority islands.
+        if(!originOs5)call(b,"buildPermanent",boolean.class,false);
         call(b,"buildShowTime",int.class,permanent?Integer.MAX_VALUE:Math.max(3,Math.min(30,host.prefs.getInt("show_seconds",8))));
         call(b,"buildSupportKeyguardShowing",boolean.class,false);
         call(b,"buildSystemApp",boolean.class,false);

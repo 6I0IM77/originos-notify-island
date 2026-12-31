@@ -285,6 +285,7 @@ final class MessageViews {
         private boolean clipped;
         private boolean loopText;
         private final boolean endAligned;
+        private float sizeScale=1f;
         TextSlot(Context context,String value,int height){this(context,value,height,false);}
         TextSlot(Context context,String value,int height,boolean endAligned){
             super(context);this.endAligned=endAligned;
@@ -307,7 +308,9 @@ final class MessageViews {
         private void applyAlignment(boolean scrolling){
             setGravity((!scrolling&&endAligned?Gravity.END:Gravity.START)|Gravity.CENTER_VERTICAL);
         }
-        void setTextSize(int h){setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,h*.40f);}
+        void setTextSize(int h){setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,h*.40f*sizeScale);}
+        /** Shrinks long call labels slightly so the full name + clock still fits the island cap. */
+        void setSizeScale(float scale){sizeScale=Math.max(.5f,Math.min(1f,scale));}
         private float rawWidth(){
             return android.text.Layout.getDesiredWidth(raw,getPaint());
         }
